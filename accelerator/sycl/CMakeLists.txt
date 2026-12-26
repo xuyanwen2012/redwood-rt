@@ -15,6 +15,10 @@ target_include_directories(redwood_sycl PUBLIC ${REDWOOD_INCLUDE_DIR})
 target_compile_features(redwood_sycl PUBLIC cxx_std_17)
 
 target_compile_options(redwood_sycl PUBLIC -fsycl)
+# icpx defaults to fast math, whose exp() is several hundred times less accurate
+# than that of the other backends.
+target_compile_options(redwood_sycl PUBLIC
+  $<$<CXX_COMPILER_ID:IntelLLVM>:-fp-model=precise>)
 target_link_options(redwood_sycl PUBLIC -fsycl)
 
 # Stable alias: consumers link redwood::backend regardless of backend choice.

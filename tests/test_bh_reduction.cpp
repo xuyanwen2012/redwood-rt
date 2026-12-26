@@ -93,6 +93,47 @@ TEST(BhReduction, GravityFunctorMatchesFormula) {
 // Gaussian and TopHat act over a distance of about 0.1, so they need bodies that
 // close together. At 1024 every interaction would be zero. Gravity needs it too:
 // far-apart bodies give sums below the tolerance.
+TEST(BhKernel, UsesTheMassOfTheBodyAndNotOfTheQuery) {
+  redwood::Init(1);
+  auto* body = redwood::UsmMalloc<Point4F>(1);
+  auto* query = redwood::UsmMalloc<Point4F>(1);
+  auto* leaf = redwood::UsmMalloc<int>(1);
+  auto* out = redwood::UsmMalloc<float>(1);
+  body[0] = {{2, 0, 0, 12}};
+  query[0] = {{0, 0, 0, 5}};
+  leaf[0] = 0;
+  out[0] = 0;
+  redwood::BarnesKernel(0, 0, body, 1, query, leaf, 1, out, dist::Gravity{});
+  redwood::DeviceSynchronize();
+  EXPECT_NEAR(out[0], 3.f, 1e-5f);  // 12 / 2^2, towards the body
+  redwood::UsmFree(body);
+  redwood::UsmFree(query);
+  redwood::UsmFree(leaf);
+  redwood::UsmFree(out);
+}
+
+TEST(BhKernel, SkipsNegativeLeavesAndEmptyBatches) {
+  redwood::Init(1);
+  auto* body = redwood::UsmMalloc<Point4F>(1);
+  auto* query = redwood::UsmMalloc<Point4F>(2);
+  auto* leaf = redwood::UsmMalloc<int>(2);
+  auto* out = redwood::UsmMalloc<float>(2);
+  body[0] = {{2, 0, 0, 12}};
+  query[0] = query[1] = {{0, 0, 0, 1}};
+  leaf[0] = -1;
+  leaf[1] = 0;
+  out[0] = out[1] = 7;
+  redwood::BarnesKernel(0, 0, body, 1, query, leaf, 0, out, dist::Gravity{});
+  redwood::BarnesKernel(0, 0, body, 1, query, leaf, 2, out, dist::Gravity{});
+  redwood::DeviceSynchronize();
+  EXPECT_FLOAT_EQ(out[0], 7);
+  EXPECT_NEAR(out[1], 10, 1e-5f);
+  redwood::UsmFree(body);
+  redwood::UsmFree(query);
+  redwood::UsmFree(leaf);
+  redwood::UsmFree(out);
+}
+
 TEST(BhKernel, Gravity) { CheckBarnesKernel(256, 64, 16, dist::Gravity{}, 1); }
 TEST(BhKernel, Gaussian) {
   CheckBarnesKernel(256, 64, 16, dist::Gaussian{}, 1);

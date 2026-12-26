@@ -20,7 +20,7 @@ cmake --build build -j
 ./build/examples/nn data/1m_nn_uniform_4f.dat --verify 100
 ```
 
-`--verify 100` recomputes the first 100 queries by brute force and compares. To run the tests, use `ctest --test-dir build`.
+`--verify 100` recomputes the first 100 queries by brute force and compares. To run the tests, use `ctest --test-dir build`. Configuring downloads GoogleTest. Without a network, add `-DREDWOOD_BUILD_TESTS=OFF`.
 
 ## Backends
 
@@ -32,7 +32,7 @@ Pick one with `-DREDWOOD_BACKEND`. The same programs and tests run on all of the
 | `cuda` | `cmake -B build-cuda -DREDWOOD_BACKEND=cuda` | CUDA Toolkit and CMake 3.24, or an explicit `-DCMAKE_CUDA_ARCHITECTURES=89` |
 | `sycl` | `cmake -B build-sycl -DREDWOOD_BACKEND=sycl -DCMAKE_CXX_COMPILER=icpx` | Intel oneAPI, or Docker with `tools/sycl-docker.sh` |
 
-@@TESTED@@
+Tested in December 2026 with GCC 13 and Clang 18 (CPU) and oneAPI 2026.2 on an x86 CPU device (SYCL). The CUDA backend has not been tested yet with the current code. The current code has not been run on the paper's Jetson boards or on an Intel GPU.
 
 The paper also evaluates Duet, a CPU-FPGA system. That backend ran in a simulator, [gem5-duet](https://github.com/angl-dev/gem5-duet/tree/Yanwen), and is not part of the current code. What this repository had of it is under the [`archive/master`](https://github.com/xuyanwen2012/redwood-rt/tree/archive/master/accelerator/duet) tag.
 
@@ -45,6 +45,8 @@ Grove has nine workloads: three programs with three metrics each.
 | `nn` | Nearest neighbor, k-d tree | `euclidean`, `manhattan`, `chebyshev` |
 | `knn` | 32 nearest neighbors, k-d tree | `euclidean`, `manhattan`, `chebyshev` |
 | `barnes` | Barnes-Hut, octree | `gravity`, `gaussian`, `tophat` |
+
+`gaussian` and `tophat` only act over a distance of about 0.1. On the files in `data/`, whose coordinates go up to 1024, their sums are close to zero.
 
 Each takes an input file, or generates random points when there is none. These options matter most for performance:
 

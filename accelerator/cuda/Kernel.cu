@@ -94,6 +94,7 @@ void NearestNeighborKernel(const int tid, int stream_id, const T* u_lnt,
                            int max_leaf_size, const T* u_q,
                            const int* u_node_idx, int num_active, float* u_out,
                            Functor functor) {
+  if (num_active <= 0) return;  // an empty grid is a launch error
   constexpr int kBlock = 256;
   const int grid = (num_active + kBlock - 1) / kBlock;
   const auto my_stream_id = tid * kNumStreams + stream_id;
@@ -105,6 +106,7 @@ template <typename T, typename Functor>
 void BarnesKernel(const int tid, int stream_id, const T* u_lnt,
                   int max_leaf_size, const T* u_q, const int* u_node_idx,
                   int num_active, float* u_out, Functor functor) {
+  if (num_active <= 0) return;  // an empty grid is a launch error
   constexpr int kBlock = 256;
   const int grid = (num_active + kBlock - 1) / kBlock;
   const auto my_stream_id = tid * kNumStreams + stream_id;
@@ -116,6 +118,7 @@ template <typename T, int K, typename Functor>
 void KnnKernel(const int tid, int stream_id, const T* u_lnt, int max_leaf_size,
                const T* u_q, const int* u_node_idx, int num_active,
                float* u_out, Functor functor) {
+  if (num_active <= 0) return;  // an empty grid is a launch error
   constexpr int kBlock = 256;
   const int grid = (num_active + kBlock - 1) / kBlock;
   const auto my_stream_id = tid * kNumStreams + stream_id;
