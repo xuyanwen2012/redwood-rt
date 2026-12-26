@@ -58,8 +58,8 @@ class Executor {
         const float split = cur_->point.data[cur_->axis];
         const float coord = query_.data[cur_->axis];
         const auto near = coord < split ? kdt::Dir::kLeft : kdt::Dir::kRight;
-        stack_.push_back({cur_->GetChild(kdt::FlipDir(near)),
-                          functor(coord, split)});
+        stack_.push_back(
+            {cur_->GetChild(kdt::FlipDir(near)), functor(coord, split)});
         cur_ = cur_->GetChild(near);
       }
 

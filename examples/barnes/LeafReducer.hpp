@@ -38,6 +38,9 @@ class LeafReducer {
         redwood::AttachStreamMem(tid, s, batch.result.data());
       }
     }
+    // Attaching is asynchronous. It has to take effect before one thread
+    // touches its batches while another one's kernel is running.
+    redwood::DeviceSynchronize();
   }
 
   // `sums` is indexed by query id. Each query must belong to one thread.

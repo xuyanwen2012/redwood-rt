@@ -32,7 +32,7 @@ Pick one with `-DREDWOOD_BACKEND`. The same programs and tests run on all of the
 | `cuda` | `cmake -B build-cuda -DREDWOOD_BACKEND=cuda` | CUDA Toolkit and CMake 3.24, or an explicit `-DCMAKE_CUDA_ARCHITECTURES=89` |
 | `sycl` | `cmake -B build-sycl -DREDWOOD_BACKEND=sycl -DCMAKE_CXX_COMPILER=icpx` | Intel oneAPI, or Docker with `tools/sycl-docker.sh` |
 
-Tested in December 2026 with GCC 13 and Clang 18 (CPU) and oneAPI 2026.2 on an x86 CPU device (SYCL). The CUDA backend has not been tested yet with the current code. The current code has not been run on the paper's Jetson boards or on an Intel GPU.
+Tested in December 2026 with GCC 13 and Clang 18 (CPU), CUDA 13.5 on an RTX 4070 Ti SUPER (CUDA), and oneAPI 2026.2 on an x86 CPU device (SYCL). The current code has not been run on the paper's Jetson boards or on an Intel GPU.
 
 The paper also evaluates Duet, a CPU-FPGA system. That backend ran in a simulator, [gem5-duet](https://github.com/angl-dev/gem5-duet/tree/Yanwen), and is not part of the current code. What this repository had of it is under the [`archive/master`](https://github.com/xuyanwen2012/redwood-rt/tree/archive/master/accelerator/duet) tag.
 
@@ -46,7 +46,7 @@ Grove has nine workloads: three programs with three metrics each.
 | `knn` | 32 nearest neighbors, k-d tree | `euclidean`, `manhattan`, `chebyshev` |
 | `barnes` | Barnes-Hut, octree | `gravity`, `gaussian`, `tophat` |
 
-`gaussian` and `tophat` only act over a distance of about 0.1. On the files in `data/`, whose coordinates go up to 1024, their sums are close to zero.
+`gaussian` and `tophat` only act over a distance of about 0.1, so they need bodies that close together. In the files in `data/`, whose coordinates go up to 1024, their sums are almost all zero. Use random bodies in a smaller space instead, such as `--extent 10`.
 
 Each takes an input file, or generates random points when there is none. These options matter most for performance:
 
@@ -55,7 +55,7 @@ Each takes an input file, or generates random points when there is none. These o
 | `-l`, `--leaf` | Maximum leaf node size. Larger leaves move work from the CPU to the accelerator. The best value differs per device, so sweep it. |
 | `-b`, `--batch_size` | Leaf nodes sent to the accelerator at once |
 | `-t`, `--thread` | CPU threads, each with its own two work streams |
-| `-c`, `--cpu` | CPU-only baseline: plain recursion without batches |
+| `-c`, `--cpu` | Baseline that computes everything on the CPU: plain recursion without batches |
 
 Run a program with `--help` for the rest. For example, to compare the accelerator with the CPU baseline:
 
@@ -66,7 +66,7 @@ Run a program with `--help` for the rest. For example, to compare the accelerato
 
 ## How it works
 
-A query walks the tree on the CPU. When it reaches a leaf, it does not compute the distances itself. It puts the leaf into a batch and lets the next query run. Once the batch is full, the accelerator reduces all its leaves in one kernel launch while the CPU fills a second batch. Both sides work on the same shared memory, so nothing is copied explicitly.
+A query walks the tree on the CPU. When it reaches a leaf, it does not compute the distances itself. It puts the leaf into a batch and lets the next query run. Once every query of the batch waits for a leaf, the accelerator reduces them all in one kernel launch while the CPU works on a second batch. Barnes-Hut queries do not have to wait, so there a batch is launched when it is full. Both sides work on the same shared memory, so nothing is copied explicitly.
 
 | Path | Contents |
 | --- | --- |
@@ -76,7 +76,7 @@ A query walks the tree on the CPU. When it reaches a leaf, it does not compute t
 | `examples/knn/`, `examples/barnes/` | The trees, the traversals and the programs |
 | `tests/`, `benchmarks/` | GoogleTest and Google Benchmark suites, for any backend |
 
-To add a backend, implement `Core.hpp`, `Usm.hpp` and `Kernel.hpp` in a new directory under `accelerator/`. `accelerator/cpu/` is the shortest example.
+To add a backend, implement `Core.hpp`, `Usm.hpp` and `Kernel.hpp` in a new directory under `accelerator/`, and add it to the backend selection in `CMakeLists.txt`. `accelerator/cpu/` is the shortest example.
 
 ## Version history
 

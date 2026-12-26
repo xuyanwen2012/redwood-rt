@@ -95,11 +95,10 @@ std::vector<double> TraverseBatched(const oct::Octree& tree,
   ParallelRanges(num_threads, num_queries, [&](int tid, int begin, int end) {
     for (int q = begin; q < end; ++q) {
       double far_sum = 0;
-      Traverse<Functor>(tree.Root(), queries[q], theta, far_sum,
-                        [&](const oct::Node& leaf) {
-                          reducer.ReduceLeafNode(tid, q, queries[q],
-                                                 leaf.leaf_id, sums);
-                        });
+      Traverse<Functor>(
+          tree.Root(), queries[q], theta, far_sum, [&](const oct::Node& leaf) {
+            reducer.ReduceLeafNode(tid, q, queries[q], leaf.leaf_id, sums);
+          });
       sums[q] += far_sum;
     }
     reducer.Flush(tid, sums);

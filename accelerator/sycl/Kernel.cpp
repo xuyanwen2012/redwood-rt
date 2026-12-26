@@ -1,8 +1,7 @@
 #include "Redwood/Kernel.hpp"
 
-#include <sycl/sycl.hpp>
-
 #include <limits>
+#include <sycl/sycl.hpp>
 #include <vector>
 
 #include "Consts.hpp"
@@ -29,11 +28,12 @@ void NearestNeighborKernel(int tid, int stream_id, const T* u_lnt,
       const int i = static_cast<int>(idx[0]);
       const int leaf_id = u_node_idx[i];
       if (leaf_id < 0) return;
+      const T* leaf = u_lnt + static_cast<std::size_t>(leaf_id) * max_leaf_size;
       const T q = u_q[i];
 
       float my_min = std::numeric_limits<float>::max();
       for (int j = 0; j < max_leaf_size; ++j) {
-        const float dist = functor(u_lnt[leaf_id * max_leaf_size + j], q);
+        const float dist = functor(leaf[j], q);
         my_min = sycl::min(my_min, dist);
       }
       u_out[i] = sycl::min(u_out[i], my_min);
@@ -53,11 +53,12 @@ void BarnesKernel(int tid, int stream_id, const T* u_lnt, int max_leaf_size,
       const int i = static_cast<int>(idx[0]);
       const int leaf_id = u_node_idx[i];
       if (leaf_id < 0) return;
+      const T* leaf = u_lnt + static_cast<std::size_t>(leaf_id) * max_leaf_size;
       const T q = u_q[i];
 
       float my_sum = 0.0f;
       for (int j = 0; j < max_leaf_size; ++j) {
-        my_sum += functor(u_lnt[leaf_id * max_leaf_size + j], q);
+        my_sum += functor(leaf[j], q);
       }
       u_out[i] += my_sum;
     });
@@ -76,11 +77,12 @@ void KnnKernel(int tid, int stream_id, const T* u_lnt, int max_leaf_size,
       const int i = static_cast<int>(idx[0]);
       const int leaf_id = u_node_idx[i];
       if (leaf_id < 0) return;
+      const T* leaf = u_lnt + static_cast<std::size_t>(leaf_id) * max_leaf_size;
       const T q = u_q[i];
       float* rank = u_out + i * K;
 
       for (int j = 0; j < max_leaf_size; ++j) {
-        const float dist = functor(u_lnt[leaf_id * max_leaf_size + j], q);
+        const float dist = functor(leaf[j], q);
         if (dist < rank[K - 1]) {
           int pos = K - 1;
           while (pos > 0 && rank[pos - 1] > dist) {
@@ -117,17 +119,20 @@ template void NearestNeighborKernel<Point4F, dist::Manhattan>(
 template void NearestNeighborKernel<Point4F, dist::Chebyshev>(
     int, int, const Point4F*, int, const Point4F*, const int*, int, float*,
     dist::Chebyshev);
-template void KnnKernel<Point4F, 32, dist::Manhattan>(
-    int, int, const Point4F*, int, const Point4F*, const int*, int, float*,
-    dist::Manhattan);
-template void KnnKernel<Point4F, 32, dist::Chebyshev>(
-    int, int, const Point4F*, int, const Point4F*, const int*, int, float*,
-    dist::Chebyshev);
-template void BarnesKernel<Point4F, dist::Gaussian>(
-    int, int, const Point4F*, int, const Point4F*, const int*, int, float*,
-    dist::Gaussian);
-template void BarnesKernel<Point4F, dist::TopHat>(
-    int, int, const Point4F*, int, const Point4F*, const int*, int, float*,
-    dist::TopHat);
+template void KnnKernel<Point4F, 32, dist::Manhattan>(int, int, const Point4F*,
+                                                      int, const Point4F*,
+                                                      const int*, int, float*,
+                                                      dist::Manhattan);
+template void KnnKernel<Point4F, 32, dist::Chebyshev>(int, int, const Point4F*,
+                                                      int, const Point4F*,
+                                                      const int*, int, float*,
+                                                      dist::Chebyshev);
+template void BarnesKernel<Point4F, dist::Gaussian>(int, int, const Point4F*,
+                                                    int, const Point4F*,
+                                                    const int*, int, float*,
+                                                    dist::Gaussian);
+template void BarnesKernel<Point4F, dist::TopHat>(int, int, const Point4F*, int,
+                                                  const Point4F*, const int*,
+                                                  int, float*, dist::TopHat);
 
 }  // namespace redwood

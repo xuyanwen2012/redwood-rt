@@ -57,8 +57,8 @@ void Check(const Config& c) {
       TraverseCpu<K, Functor>(tree, leaf_table.data(), queries, c.num_threads),
       expected);
 
-  LeafReducer<K, Functor> reducer(leaf_table.data(), c.leaf_size,
-                                  c.num_threads, c.batch_size);
+  LeafReducer<K, Functor> reducer(leaf_table.data(), c.leaf_size, c.num_threads,
+                                  c.batch_size);
   ExpectClose(TraverseBatched(tree, reducer, queries, c.num_threads), expected);
 }
 

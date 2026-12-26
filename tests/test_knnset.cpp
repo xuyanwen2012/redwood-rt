@@ -1,13 +1,14 @@
 // Unit tests for KnnSet (examples/knn/KnnSet.hpp): the bounded result set that
 // accumulates the k smallest distances during a traversal.
 //
-// KnnSet<T,K> keeps the K smallest values sorted ascending, with WorstDist() == the k-th
-// nearest. These are the invariants the traversal's pruning test relies on.
-#include "../examples/knn/KnnSet.hpp"
-
+// KnnSet<T,K> keeps the K smallest values sorted ascending, with WorstDist() ==
+// the k-th nearest. These are the invariants the traversal's pruning test
+// relies on.
 #include <gtest/gtest.h>
 
 #include <limits>
+
+#include "../examples/knn/KnnSet.hpp"
 
 TEST(KnnSetNN, ResetIsInfinite) {
   KnnSet<float, 1> s;

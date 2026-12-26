@@ -12,8 +12,9 @@ namespace redwood {
 //
 // This mirrors the externally-observable behaviour of the CUDA kernel: for each
 // active query slot, compute the minimum distance to the points in its assigned
-// leaf node, then fold that into the running result with a min(). Because it runs synchronously, the matching
-// DeviceStreamSynchronize() in Core.cpp is a no-op.
+// leaf node, then fold that into the running result with a min(). Because it
+// runs synchronously, the matching DeviceStreamSynchronize() in Core.cpp is a
+// no-op.
 template <typename T, typename Functor>
 void NearestNeighborKernel(int /*tid*/, int /*stream_id*/, const T* u_lnt,
                            int max_leaf_size, const T* u_q,
@@ -22,11 +23,12 @@ void NearestNeighborKernel(int /*tid*/, int /*stream_id*/, const T* u_lnt,
   for (int i = 0; i < num_active; ++i) {
     const int leaf_id = u_node_idx[i];
     if (leaf_id < 0) continue;
+    const T* leaf = u_lnt + static_cast<std::size_t>(leaf_id) * max_leaf_size;
     const T q = u_q[i];
 
     auto my_min = std::numeric_limits<float>::max();
     for (int j = 0; j < max_leaf_size; ++j) {
-      const float dist = functor(u_lnt[leaf_id * max_leaf_size + j], q);
+      const float dist = functor(leaf[j], q);
       my_min = std::min(my_min, dist);
     }
 
@@ -43,11 +45,12 @@ void BarnesKernel(int /*tid*/, int /*stream_id*/, const T* u_lnt,
   for (int i = 0; i < num_active; ++i) {
     const int leaf_id = u_node_idx[i];
     if (leaf_id < 0) continue;
+    const T* leaf = u_lnt + static_cast<std::size_t>(leaf_id) * max_leaf_size;
     const T q = u_q[i];
 
     float my_sum = 0.0f;
     for (int j = 0; j < max_leaf_size; ++j) {
-      my_sum += functor(u_lnt[leaf_id * max_leaf_size + j], q);
+      my_sum += functor(leaf[j], q);
     }
     u_out[i] += my_sum;
   }
@@ -76,11 +79,12 @@ void KnnKernel(int /*tid*/, int /*stream_id*/, const T* u_lnt,
   for (int i = 0; i < num_active; ++i) {
     const int leaf_id = u_node_idx[i];
     if (leaf_id < 0) continue;
+    const T* leaf = u_lnt + static_cast<std::size_t>(leaf_id) * max_leaf_size;
     const T q = u_q[i];
     float* rank = u_out + i * K;
 
     for (int j = 0; j < max_leaf_size; ++j) {
-      const float dist = functor(u_lnt[leaf_id * max_leaf_size + j], q);
+      const float dist = functor(leaf[j], q);
       InsertTopK<K>(rank, dist);
     }
   }
@@ -110,17 +114,20 @@ template void NearestNeighborKernel<Point4F, dist::Manhattan>(
 template void NearestNeighborKernel<Point4F, dist::Chebyshev>(
     int, int, const Point4F*, int, const Point4F*, const int*, int, float*,
     dist::Chebyshev);
-template void KnnKernel<Point4F, 32, dist::Manhattan>(
-    int, int, const Point4F*, int, const Point4F*, const int*, int, float*,
-    dist::Manhattan);
-template void KnnKernel<Point4F, 32, dist::Chebyshev>(
-    int, int, const Point4F*, int, const Point4F*, const int*, int, float*,
-    dist::Chebyshev);
-template void BarnesKernel<Point4F, dist::Gaussian>(
-    int, int, const Point4F*, int, const Point4F*, const int*, int, float*,
-    dist::Gaussian);
-template void BarnesKernel<Point4F, dist::TopHat>(
-    int, int, const Point4F*, int, const Point4F*, const int*, int, float*,
-    dist::TopHat);
+template void KnnKernel<Point4F, 32, dist::Manhattan>(int, int, const Point4F*,
+                                                      int, const Point4F*,
+                                                      const int*, int, float*,
+                                                      dist::Manhattan);
+template void KnnKernel<Point4F, 32, dist::Chebyshev>(int, int, const Point4F*,
+                                                      int, const Point4F*,
+                                                      const int*, int, float*,
+                                                      dist::Chebyshev);
+template void BarnesKernel<Point4F, dist::Gaussian>(int, int, const Point4F*,
+                                                    int, const Point4F*,
+                                                    const int*, int, float*,
+                                                    dist::Gaussian);
+template void BarnesKernel<Point4F, dist::TopHat>(int, int, const Point4F*, int,
+                                                  const Point4F*, const int*,
+                                                  int, float*, dist::TopHat);
 
 }  // namespace redwood

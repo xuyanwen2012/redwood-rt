@@ -76,4 +76,11 @@ TEST(KdTree, RejectsBadInput) {
   const auto points = RandPoints(4);
   EXPECT_THROW(kdt::KdTree(none, 32), std::invalid_argument);
   EXPECT_THROW(kdt::KdTree(points, 0), std::invalid_argument);
+
+  // Farther away than the padding, and not a number.
+  for (const float x : {2e18f, -2e18f, NAN}) {
+    auto bad = points;
+    bad[2].data[1] = x;
+    EXPECT_THROW(kdt::KdTree(bad, 32), std::invalid_argument) << x;
+  }
 }

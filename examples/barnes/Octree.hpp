@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <deque>
 #include <numeric>
 #include <stdexcept>
@@ -66,6 +67,12 @@ class Octree {
       throw std::invalid_argument("leaf size must be at least 1");
     }
 
+    for (const auto& body : bodies) {
+      for (const float x : body.data) {
+        if (!std::isfinite(x)) throw std::invalid_argument("not a finite body");
+      }
+    }
+
     std::vector<int> index(bodies.size());
     std::iota(index.begin(), index.end(), 0);
     root_ = Build(BoundingCube(bodies), std::move(index), 0);
@@ -95,14 +102,14 @@ class Octree {
   }
 
  private:
-  // Bodies this close together cannot be told apart in single precision.
   static constexpr int kMaxDepth = 64;
 
   const Node* Build(const BoundingBox box, std::vector<int> bodies,
                     const int depth) {
     if (depth > kMaxDepth) {
       throw std::runtime_error(
-          "more bodies share one position than fit in a leaf node");
+          "more bodies lie at almost the same position than fit in a leaf "
+          "node");
     }
 
     Node& node = nodes_.emplace_back();

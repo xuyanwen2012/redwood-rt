@@ -90,9 +90,9 @@ TEST(BhReduction, GravityFunctorMatchesFormula) {
   }
 }
 
-// Gaussian and TopHat act over a distance of about 0.1, so they need bodies that
-// close together. At 1024 every interaction would be zero. Gravity needs it too:
-// far-apart bodies give sums below the tolerance.
+// Gaussian and TopHat act over a distance of about 0.1, so they need bodies
+// that close together. At 1024 every interaction would be zero. Gravity needs
+// it too: far-apart bodies give sums below the tolerance.
 TEST(BhKernel, UsesTheMassOfTheBodyAndNotOfTheQuery) {
   redwood::Init(1);
   auto* body = redwood::UsmMalloc<Point4F>(1);
@@ -134,6 +134,38 @@ TEST(BhKernel, SkipsNegativeLeavesAndEmptyBatches) {
   redwood::UsmFree(out);
 }
 
+TEST(BhKernel, KeepsTheOrderWithinAStream) {
+  // Both launches add to the same results, with no wait between them.
+  redwood::Init(1);
+  constexpr int kN = 20000, kLeaf = 256;
+  redwood::UsmVector<Point4F> bodies(kLeaf, Point4F{{2, 0, 0, 4}});
+  redwood::UsmVector<Point4F> queries(kN);
+  redwood::UsmVector<int> leaf(kN);
+  redwood::UsmVector<float> out(kN);
+  constexpr int kLaunches = 8;
+  for (int i = 0; i < kLaunches; ++i) {
+    redwood::BarnesKernel(0, 0, bodies.data(), kLeaf, queries.data(),
+                          leaf.data(), kN, out.data(), dist::Gravity{});
+  }
+  redwood::DeviceStreamSynchronize(0, 0);
+  int wrong = 0;
+  for (const float x : out) wrong += std::abs(x - kLaunches * kLeaf) > 0.1f;
+  EXPECT_EQ(wrong, 0);
+}
+
+TEST(BhKernel, MemorySurvivesAnotherInit) {
+  redwood::Init(1);
+  redwood::UsmVector<Point4F> bodies(1, Point4F{{2, 0, 0, 4}});
+  redwood::UsmVector<Point4F> query(1);
+  redwood::UsmVector<int> leaf(1);
+  redwood::UsmVector<float> out(1);
+  redwood::Init(2);
+  redwood::BarnesKernel(1, 1, bodies.data(), 1, query.data(), leaf.data(), 1,
+                        out.data(), dist::Gravity{});
+  redwood::DeviceStreamSynchronize(1, 1);
+  EXPECT_NEAR(out[0], 1.f, 1e-5f);
+}
+
 TEST(BhKernel, Gravity) { CheckBarnesKernel(256, 64, 16, dist::Gravity{}, 1); }
 TEST(BhKernel, Gaussian) {
   CheckBarnesKernel(256, 64, 16, dist::Gaussian{}, 1);
@@ -165,7 +197,8 @@ TEST(BhKernel, FoldsIntoExistingResult) {
   redwood::DeviceSynchronize();
   for (int i = 0; i < kN; ++i) {
     double ref = 100.0;
-    for (int j = 0; j < kLeaf; ++j) ref += double(functor(lnt[nidx[i] * kLeaf + j], q[i]));
+    for (int j = 0; j < kLeaf; ++j)
+      ref += double(functor(lnt[nidx[i] * kLeaf + j], q[i]));
     EXPECT_NEAR(out[i], ref, 1e-3 * (std::fabs(ref) + 1.0)) << "slot " << i;
   }
   redwood::UsmFree(lnt);

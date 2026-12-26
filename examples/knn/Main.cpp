@@ -70,8 +70,8 @@ int Run(const std::vector<Point4F>& points, const std::vector<Point4F>& queries,
       }
       wrong += !ok;
     }
-    std::cout << "Verified " << params.num_verify << " queries by brute force: "
-              << wrong << " wrong" << std::endl;
+    std::cout << "Verified " << params.num_verify
+              << " queries by brute force: " << wrong << " wrong" << std::endl;
     if (wrong > 0) return EXIT_FAILURE;
   }
   return EXIT_SUCCESS;
@@ -86,7 +86,7 @@ int main(int argc, char** argv) try {
   options.add_options()
     ("f,file", "Input points, 4 floats each (default: random points)", cxxopts::value<std::string>())
     ("n,points", "Number of random points when no file is given", cxxopts::value<int>()->default_value("1048576"))
-    ("m,query", "Number of queries", cxxopts::value<int>()->default_value(kK == 1 ? "1048576" : "16384"))
+    ("m,query", "Number of queries", cxxopts::value<int>()->default_value(kK == 1 ? "1048576" : "262144"))
     ("metric", "euclidean, manhattan or chebyshev", cxxopts::value<std::string>()->default_value("euclidean"))
     ("t,thread", "Number of CPU threads", cxxopts::value<int>()->default_value("1"))
     ("l,leaf", "Maximum leaf node size", cxxopts::value<int>()->default_value("32"))
@@ -136,9 +136,12 @@ int main(int argc, char** argv) try {
             << params.batch_size << ", " << params.num_threads << " thread(s)"
             << std::endl;
 
-  if (metric == "euclidean") return Run<dist::Euclidean>(points, queries, params);
-  if (metric == "manhattan") return Run<dist::Manhattan>(points, queries, params);
-  if (metric == "chebyshev") return Run<dist::Chebyshev>(points, queries, params);
+  if (metric == "euclidean")
+    return Run<dist::Euclidean>(points, queries, params);
+  if (metric == "manhattan")
+    return Run<dist::Manhattan>(points, queries, params);
+  if (metric == "chebyshev")
+    return Run<dist::Chebyshev>(points, queries, params);
   std::cerr << "Unknown metric: " << metric << '\n';
   return EXIT_FAILURE;
 } catch (const std::exception& e) {

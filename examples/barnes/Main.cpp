@@ -65,8 +65,14 @@ int Run(const std::vector<Point4F>& bodies, const std::vector<Point4F>& queries,
       total += std::abs(expected[q]);
     }
     std::cout << "Error against brute force over " << params.num_verify
-              << " queries: " << (total > 0 ? 100 * error / total : error)
-              << (total > 0 ? "%" : "") << std::endl;
+              << " queries: ";
+    if (total > 0) {
+      std::cout << 100 * error / total << '%' << std::endl;
+    } else {
+      std::cout << "unknown, because every sum is zero. The bodies are too far "
+                   "apart for this metric."
+                << std::endl;
+    }
   }
   return EXIT_SUCCESS;
 }
@@ -78,6 +84,7 @@ int main(int argc, char** argv) try {
   options.add_options()
     ("f,file", "Input bodies as x, y, z, mass floats (default: random bodies)", cxxopts::value<std::string>())
     ("n,points", "Number of random bodies when no file is given", cxxopts::value<int>()->default_value("1048576"))
+    ("extent", "Edge length of the cube that random bodies and queries fill", cxxopts::value<float>()->default_value("1024"))
     ("m,query", "Number of queries", cxxopts::value<int>()->default_value("4096"))
     ("metric", "gravity, gaussian or tophat", cxxopts::value<std::string>()->default_value("gravity"))
     ("theta", "Opening angle: smaller is more accurate", cxxopts::value<float>()->default_value("0.2"))
@@ -98,6 +105,7 @@ int main(int argc, char** argv) try {
 
   const int num_queries = args["query"].as<int>();
   const int num_bodies = args["points"].as<int>();
+  const float extent = args["extent"].as<float>();
   const Params params{args["thread"].as<int>(),
                       args["leaf"].as<int>(),
                       args["batch_size"].as<int>(),
@@ -105,8 +113,10 @@ int main(int argc, char** argv) try {
                       args["theta"].as<float>(),
                       args["cpu"].as<bool>()};
   if (num_queries < 1 || num_bodies < 1 || params.num_threads < 1 ||
-      params.leaf_size < 1 || params.batch_size < 1 || params.theta < 0) {
-    std::cerr << "Counts and sizes must be at least 1, theta at least 0\n";
+      params.leaf_size < 1 || params.batch_size < 1 || params.theta < 0 ||
+      !(extent > 0)) {
+    std::cerr << "Counts and sizes must be at least 1, theta at least 0 and "
+                 "extent above 0\n";
     return EXIT_FAILURE;
   }
 
@@ -116,13 +126,13 @@ int main(int argc, char** argv) try {
   } else {
     bodies.resize(num_bodies);
     for (auto& b : bodies) {
-      b = RandPoint(0, 1024);
+      b = RandPoint(0, extent);
       b.data[oct::kMass] = 1;
     }
   }
 
   std::vector<Point4F> queries(num_queries);
-  for (auto& q : queries) q = RandPoint(0, 1024);
+  for (auto& q : queries) q = RandPoint(0, extent);
 
   const auto metric = args["metric"].as<std::string>();
   std::cout << bodies.size() << " bodies, " << num_queries << " queries, "

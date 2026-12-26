@@ -1,8 +1,8 @@
-// Unit tests for the shared Point<Dim, T> vector type (include/Redwood/Point.hpp).
-// Pure value type, no backend involved.
-#include "Redwood/Point.hpp"
-
+// Unit tests for the shared Point<Dim, T> vector type
+// (include/Redwood/Point.hpp). Pure value type, no backend involved.
 #include <gtest/gtest.h>
+
+#include "Redwood/Point.hpp"
 
 TEST(Point, AddSubtract) {
   Point4F a{{1.f, 2.f, 3.f, 4.f}};

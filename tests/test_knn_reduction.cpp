@@ -60,7 +60,8 @@ void CheckKnnKernel(int num_active, int max_leaf, int num_leaves, F functor) {
       // If the leaf has fewer than K points, the remaining slots stay +inf.
       const float expected =
           t < max_leaf ? all[t] : std::numeric_limits<float>::max();
-      EXPECT_FLOAT_EQ(out[i * kK + t], expected) << "slot " << i << " rank " << t;
+      EXPECT_FLOAT_EQ(out[i * kK + t], expected)
+          << "slot " << i << " rank " << t;
     }
   }
 
@@ -93,11 +94,20 @@ TEST(KnnReduction, KnnSetMatchesBruteForceKthNearest) {
   }
 }
 
-TEST(KnnKernelTest, Euclidean) { CheckKnnKernel(256, 64, 16, dist::Euclidean{}); }
-TEST(KnnKernelTest, Manhattan) { CheckKnnKernel(256, 64, 16, dist::Manhattan{}); }
-TEST(KnnKernelTest, Chebyshev) { CheckKnnKernel(256, 64, 16, dist::Chebyshev{}); }
+TEST(KnnKernelTest, Euclidean) {
+  CheckKnnKernel(256, 64, 16, dist::Euclidean{});
+}
+TEST(KnnKernelTest, Manhattan) {
+  CheckKnnKernel(256, 64, 16, dist::Manhattan{});
+}
+TEST(KnnKernelTest, Chebyshev) {
+  CheckKnnKernel(256, 64, 16, dist::Chebyshev{});
+}
 
 // Edge cases.
+TEST(KnnKernelTest, NoActiveSlots) {
+  CheckKnnKernel(0, 64, 16, dist::Euclidean{});
+}
 TEST(KnnKernelTest, LeafSmallerThanK) {
   // max_leaf (16) < K (32): only 16 real neighbors; the rest must stay +inf.
   CheckKnnKernel(256, 16, 16, dist::Euclidean{});

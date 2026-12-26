@@ -43,7 +43,7 @@ struct Errors {
 
 template <typename Functor>
 Errors Measure(const float extent, const float theta, const int num_threads = 1,
-           const int batch_size = 64, const int num_bodies = 20000) {
+               const int batch_size = 64, const int num_bodies = 20000) {
   redwood::Init(num_threads);
   const auto bodies = RandBodies(num_bodies, extent, 1);
   const auto queries = RandBodies(101, extent, 2);
@@ -86,12 +86,18 @@ TEST(Barnes, ErrorShrinksWithTheta) {
 TEST(Barnes, BackendMatchesCpu) {
   for (const int num_threads : {1, 3}) {
     for (const int batch_size : {1, 7, 1024}) {
-      SCOPED_TRACE(testing::Message() << num_threads << " threads, batch "
-                                      << batch_size);
-      const auto e = Measure<dist::Gravity>(1024, 0.5f, num_threads, batch_size);
+      SCOPED_TRACE(testing::Message()
+                   << num_threads << " threads, batch " << batch_size);
+      const auto e =
+          Measure<dist::Gravity>(1024, 0.5f, num_threads, batch_size);
       EXPECT_LT(e.between, 1e-3);
     }
   }
+}
+
+TEST(Barnes, ShortRangeInteractionsMatchCpu) {
+  EXPECT_LT(Measure<dist::Gaussian>(1, 0.2f).between, 1e-3);
+  EXPECT_LT(Measure<dist::TopHat>(1, 0.2f).between, 1e-3);
 }
 
 TEST(Barnes, WholeTreeIsOneLeaf) {

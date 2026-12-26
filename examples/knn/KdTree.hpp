@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <deque>
 #include <numeric>
 #include <stdexcept>
@@ -49,11 +50,23 @@ struct Stats {
 // backends reduce over.
 class KdTree {
  public:
+  // Larger coordinates could be farther away than the padding.
+  static constexpr float kMaxCoordinate = 1e15f;
+
   KdTree(const std::vector<Point4F>& points, const int leaf_max_size)
       : points_(points), leaf_max_size_(leaf_max_size) {
     if (points.empty()) throw std::invalid_argument("no input points");
     if (leaf_max_size < 1) {
       throw std::invalid_argument("leaf size must be at least 1");
+    }
+
+    for (const auto& p : points) {
+      for (const float x : p.data) {
+        if (!(std::abs(x) <= kMaxCoordinate)) {
+          throw std::invalid_argument(
+              "coordinate out of range or not a number");
+        }
+      }
     }
 
     index_.resize(points.size());
@@ -75,10 +88,7 @@ class KdTree {
   // Fills a table of LeafTableSize() points. Rows of leaves that are not full
   // are padded with points that are too far away to be anyone's neighbor.
   void LoadLeafTable(Point4F* table) const {
-    // Large, but its square still fits in a float. Infinities would break
-    // under the fast-math default of some SYCL compilers.
-    constexpr float kFar = 1e18f;
-    const Point4F padding{{kFar, kFar, kFar, kFar}};
+    const Point4F padding{{kPadding, kPadding, kPadding, kPadding}};
 
     for (const Node& node : nodes_) {
       if (!node.IsLeaf()) continue;
@@ -90,6 +100,9 @@ class KdTree {
   }
 
  private:
+  // Its square still fits in a float.
+  static constexpr float kPadding = 1e18f;
+
   const Node* Build(const int begin, const int end, const int depth) {
     Node& node = nodes_.emplace_back();
     stats_.max_depth = std::max(depth, stats_.max_depth);

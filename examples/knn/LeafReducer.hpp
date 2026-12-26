@@ -21,6 +21,8 @@ template <int K, typename Functor>
 class LeafReducer {
  public:
   using ResultSet = KnnSet<float, K>;
+  static_assert(sizeof(ResultSet) == K * sizeof(float),
+                "the kernels see the result sets as one array of floats");
 
   // Marks a slot with no work in this pass. The kernels skip it.
   static constexpr int kNoLeaf = -1;
@@ -44,6 +46,9 @@ class LeafReducer {
         redwood::AttachStreamMem(tid, s, batch.result.data());
       }
     }
+    // Attaching is asynchronous. It has to take effect before one thread
+    // touches its batches while another one's kernel is running.
+    redwood::DeviceSynchronize();
   }
 
   [[nodiscard]] int BatchSize() const { return batch_size_; }
@@ -63,15 +68,13 @@ class LeafReducer {
     Batch& batch = batches_[tid][stream_id];
     float* out = batch.result.data()->rank;
     if constexpr (K == 1) {
-      redwood::NearestNeighborKernel(tid, stream_id, leaf_table_,
-                                     leaf_max_size_, batch.query.data(),
-                                     batch.leaf.data(), batch_size_, out,
-                                     Functor{});
+      redwood::NearestNeighborKernel(
+          tid, stream_id, leaf_table_, leaf_max_size_, batch.query.data(),
+          batch.leaf.data(), batch_size_, out, Functor{});
     } else {
-      redwood::KnnKernel<Point4F, K>(tid, stream_id, leaf_table_,
-                                     leaf_max_size_, batch.query.data(),
-                                     batch.leaf.data(), batch_size_, out,
-                                     Functor{});
+      redwood::KnnKernel<Point4F, K>(
+          tid, stream_id, leaf_table_, leaf_max_size_, batch.query.data(),
+          batch.leaf.data(), batch_size_, out, Functor{});
     }
   }
 

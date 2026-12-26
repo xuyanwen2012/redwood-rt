@@ -60,7 +60,8 @@ void CheckNnKernel(int num_active, int max_leaf, int num_leaves, F functor) {
   redwood::DeviceSynchronize();
 
   for (int i = 0; i < num_active; ++i)
-    EXPECT_FLOAT_EQ(out[i], BruteForceMin(lnt, nidx[i], max_leaf, q[i], functor))
+    EXPECT_FLOAT_EQ(out[i],
+                    BruteForceMin(lnt, nidx[i], max_leaf, q[i], functor))
         << "slot " << i;
 
   redwood::UsmFree(lnt);
@@ -76,15 +77,14 @@ TEST(NnKernel, Manhattan) { CheckNnKernel(1024, 32, 16, dist::Manhattan{}); }
 TEST(NnKernel, Chebyshev) { CheckNnKernel(1024, 32, 16, dist::Chebyshev{}); }
 
 // Edge cases.
+TEST(NnKernel, NoActiveSlots) { CheckNnKernel(0, 32, 16, dist::Euclidean{}); }
 TEST(NnKernel, NumActiveNotMultipleOfBlock) {
   CheckNnKernel(1000, 32, 16, dist::Euclidean{});  // grid boundary
 }
 TEST(NnKernel, SinglePointSingleLeaf) {
   CheckNnKernel(1, 1, 1, dist::Euclidean{});
 }
-TEST(NnKernel, LargeLeaf) {
-  CheckNnKernel(512, 256, 8, dist::Euclidean{});
-}
+TEST(NnKernel, LargeLeaf) { CheckNnKernel(512, 256, 8, dist::Euclidean{}); }
 
 TEST(NnKernel, FoldsIntoExistingResult) {
   // Pre-seed u_out=0: the kernel keeps the running min, never making it worse.
