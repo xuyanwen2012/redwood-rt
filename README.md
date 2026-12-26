@@ -52,7 +52,7 @@ Each takes an input file, or generates random points when there is none. These o
 
 | Option | Meaning |
 | --- | --- |
-| `-l`, `--leaf` | Maximum leaf node size. Larger leaves move work from the CPU to the accelerator. The best value differs per device, so sweep it. |
+| `-l`, `--leaf` | Maximum leaf node size. Larger leaves move work from the CPU to the accelerator. The default of 32 suits the CPU. On an RTX 4070 Ti SUPER, `knn` is slower than the CPU baseline with 32 and faster with 256, so sweep it for your device. |
 | `-b`, `--batch_size` | Leaf nodes sent to the accelerator at once |
 | `-t`, `--thread` | CPU threads, each with its own two work streams |
 | `-c`, `--cpu` | Baseline that computes everything on the CPU: plain recursion without batches |
