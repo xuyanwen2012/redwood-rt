@@ -1,320 +1,189 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <cmath>
+#include <deque>
 #include <numeric>
+#include <stdexcept>
 #include <vector>
 
 #include "Redwood/Point.hpp"
 
 namespace oct {
-#define X 0
-#define Y 1
-#define Z 2
-#define MASS 3
 
-using IndexT = int;
+// A body is a Point4F: x, y, z and its mass.
+constexpr int kMass = 3;
 
-// For oct tree the bounding box is always 3D
-template <typename T>
 struct BoundingBox {
-  Point<3, T> dimension;
-  Point<3, T> center;
-
-  static BoundingBox Unit() {
-    return {
-        Point<3, T>{1.0, 1.0, 1.0},  // dimension
-        Point<3, T>{0.5, 0.5, 0.5}   // center position
-    };
-  }
+  Point3F center;
+  float size;  // edge length; the boxes are cubes
 };
 
-template <typename T>
-struct OctreeParams {
-  explicit OctreeParams(const T theta, const size_t leaf_size,
-                        const BoundingBox<T> box = BoundingBox<T>::Unit())
-      : theta_val(theta), leaf_max_size(leaf_size), starting_box(box) {
-    if (leaf_size == 0) {
-      throw std::runtime_error("Error: 'leaf_size' must be above zero. ");
-    }
+// The smallest cube that holds every body.
+inline BoundingBox BoundingCube(const std::vector<Point4F>& bodies) {
+  BoundingBox box{};
+  for (int axis = 0; axis < 3; ++axis) {
+    const auto [min, max] = std::minmax_element(
+        bodies.begin(), bodies.end(), [axis](const auto& a, const auto& b) {
+          return a.data[axis] < b.data[axis];
+        });
+    const float low = min->data[axis];
+    const float high = max->data[axis];
+    box.center.data[axis] = low + (high - low) / 2;
+    box.size = std::max(box.size, high - low);
   }
+  return box;
+}
 
-  T theta_val;
-  size_t leaf_max_size;
-  BoundingBox<T> starting_box;
+struct Node {
+  [[nodiscard]] bool IsLeaf() const { return leaf_id >= 0; }
+
+  BoundingBox box{};
+  std::array<const Node*, 8> children{};  // null where an octant is empty
+
+  // x, y, z of the center of mass and the total mass of the bodies below.
+  Point4F center_of_mass{};
+
+  // Leaf nodes: row in the leaf table, and the bodies that the row holds.
+  int leaf_id = -1;
+  std::vector<int> bodies;
 };
 
-struct OctreeStatistic {
-  // Tree building related statistics
+struct Stats {
   int num_leaf_nodes = 0;
   int num_branch_nodes = 0;
   int max_depth = 0;
 };
 
-template <typename T>
-struct Node {
-  using PointT = Point<4, T>;
-
-  Node()
-      : children(),
-        bounding_box(),
-        is_leaf(true),
-        node_mass(),
-        node_weighted_pos(),
-        uid(-1) {
-    return;
-  }
-
-  bool IsLeaf() const { return is_leaf; }
-
-  const PointT CenterOfMass() const { return center_of_mass; }
-
-  std::array<Node*, 8> children;
-  std::vector<IndexT> bodies;
-  BoundingBox<T> bounding_box;
-  bool is_leaf;
-  T node_mass;
-  PointT node_weighted_pos;  // the MASS field is not used.
-  int uid;
-
-  PointT center_of_mass;
-};
-
-template <typename T>
+// Branch nodes live on the host. The bodies of the leaf nodes go into a table
+// with one fixed-size row per leaf, which the backends reduce over.
 class Octree {
-  // Octree must be 3D, so this is fine
-  // x,y,z, and a mass
-  using PointT = Point<4, T>;
-
  public:
-  Octree() = delete;
-
-  explicit Octree(const PointT* input_data, const int n,
-                  const OctreeParams<T> params)
-      : root_(), params_(params), data_(input_data), data_size_(n) {}
-
-  void BuildTree() {
-    auto bodies = std::vector<IndexT>(data_size_);
-    std::iota(std::begin(bodies), std::end(bodies), IndexT());
-
-    root_ = BuildRecursive(params_.starting_box, bodies, 0);
-
-    ComputeNodeMassRecursive(root_);
-
-    if constexpr (true) {
-      std::cout << "Tree Statistic: \n"
-                << "\tNum leaf nodes: \t" << statistic_.num_leaf_nodes << '\n'
-                << "\tNum branch nodes: \t" << statistic_.num_branch_nodes
-                << '\n'
-                << "\tMax Depth: \t" << statistic_.max_depth << '\n'
-                << std::endl;
+  Octree(const std::vector<Point4F>& bodies, const int leaf_max_size)
+      : bodies_(bodies), leaf_max_size_(leaf_max_size) {
+    if (bodies.empty()) throw std::invalid_argument("no input bodies");
+    if (leaf_max_size < 1) {
+      throw std::invalid_argument("leaf size must be at least 1");
     }
+
+    for (const auto& body : bodies) {
+      for (const float x : body.data) {
+        if (!std::isfinite(x)) throw std::invalid_argument("not a finite body");
+      }
+    }
+
+    std::vector<int> index(bodies.size());
+    std::iota(index.begin(), index.end(), 0);
+    root_ = Build(BoundingCube(bodies), std::move(index), 0);
   }
 
-  OctreeStatistic GetStats() const { return statistic_; }
-  OctreeParams<T> GetParams() const { return params_; }
+  // Nodes point at each other, so the tree must stay where it is.
+  Octree(const Octree&) = delete;
+  Octree& operator=(const Octree&) = delete;
 
-  void LoadPayload(Point4F* leaf_node_content_table,
-                   int* leaf_node_size_table) {
-    LoadPayloadRecursive(root_, leaf_node_content_table, leaf_node_size_table);
+  [[nodiscard]] const Node* Root() const { return root_; }
+  [[nodiscard]] const Stats& GetStats() const { return stats_; }
+  [[nodiscard]] int LeafMaxSize() const { return leaf_max_size_; }
+  [[nodiscard]] std::size_t LeafTableSize() const {
+    return static_cast<std::size_t>(stats_.num_leaf_nodes) * leaf_max_size_;
   }
 
-  Node<T>* BuildRecursive(const BoundingBox<T> box,
-                          const std::vector<IndexT>& bodies, const int depth) {
-    if (bodies.empty()) {
-      // Should not happend?
-      return nullptr;
-    }
-
-    const auto node = new Node<T>();
-
-    node->bounding_box = box;
-
-    if (bodies.size() <= params_.leaf_max_size)  // minimum is 1
-    {
-      ++statistic_.num_leaf_nodes;
-      statistic_.max_depth = std::max(depth, statistic_.max_depth);
-
-      // build as leaf node
-      node->is_leaf = true;
-      node->bodies = bodies;
-      node->uid = GetNextLeafId();
-    } else {
-      ++statistic_.num_branch_nodes;
-
-      // build as tree node. A.K.A, split the space
-      node->is_leaf = false;
-      node->uid = GetNextBranchId();
-
-      const auto half_dimension = box.dimension / T(2.0);
-
-      std::array<std::vector<IndexT>, 8> sub_bodies{};
-
-      for (const auto idx : bodies) {
-        const auto quadrant = DetermineQuadrant(
-            box, data_[idx].data[X], data_[idx].data[Y], data_[idx].data[Z]);
-        sub_bodies[quadrant].push_back(idx);
-      }
-
-      node->children[0] = BuildRecursive(
-          BoundingBox<T>{half_dimension,
-                         {box.center.data[X] - half_dimension.data[X],
-                          box.center.data[Y] - half_dimension.data[Y],
-                          box.center.data[Z] - half_dimension.data[Z]}},
-          sub_bodies[0], depth + 1);
-
-      node->children[1] = BuildRecursive(
-          BoundingBox<T>{half_dimension,
-                         {box.center.data[X] - half_dimension.data[X],
-                          box.center.data[Y] - half_dimension.data[Y],
-                          box.center.data[Z] + half_dimension.data[Z]}},
-          sub_bodies[1], depth + 1);
-
-      node->children[2] = BuildRecursive(
-          BoundingBox<T>{half_dimension,
-                         {box.center.data[X] - half_dimension.data[X],
-                          box.center.data[Y] + half_dimension.data[Y],
-                          box.center.data[Z] - half_dimension.data[Z]}},
-          sub_bodies[2], depth + 1);
-
-      node->children[3] = BuildRecursive(
-          BoundingBox<T>{half_dimension,
-                         {box.center.data[X] - half_dimension.data[X],
-                          box.center.data[Y] + half_dimension.data[Y],
-                          box.center.data[Z] + half_dimension.data[Z]}},
-          sub_bodies[3], depth + 1);
-
-      node->children[4] = BuildRecursive(
-          BoundingBox<T>{half_dimension,
-                         {box.center.data[X] + half_dimension.data[X],
-                          box.center.data[Y] - half_dimension.data[Y],
-                          box.center.data[Z] - half_dimension.data[Z]}},
-          sub_bodies[4], depth + 1);
-
-      node->children[5] = BuildRecursive(
-          BoundingBox<T>{half_dimension,
-                         {box.center.data[X] + half_dimension.data[X],
-                          box.center.data[Y] - half_dimension.data[Y],
-                          box.center.data[Z] + half_dimension.data[Z]}},
-          sub_bodies[5], depth + 1);
-
-      node->children[6] = BuildRecursive(
-          BoundingBox<T>{half_dimension,
-                         {box.center.data[X] + half_dimension.data[X],
-                          box.center.data[Y] + half_dimension.data[Y],
-                          box.center.data[Z] - half_dimension.data[Z]}},
-          sub_bodies[6], depth + 1);
-
-      node->children[7] = BuildRecursive(
-          BoundingBox<T>{half_dimension,
-                         {box.center.data[X] + half_dimension.data[X],
-                          box.center.data[Y] + half_dimension.data[Y],
-                          box.center.data[Z] + half_dimension.data[Z]}},
-          sub_bodies[7], depth + 1);
-    }
-
-    return node;
-  }
-
-  void ComputeNodeMassRecursive(Node<T>* cur) {
-    if (cur == nullptr) {
-      return;
-    }
-
-    if (cur->IsLeaf()) {
-      if (!cur->bodies.empty()) {
-        for (const auto idx : cur->bodies) {
-          cur->node_mass += data_[idx].data[MASS];
-          cur->node_weighted_pos.data[X] += data_[idx].data[X];
-          cur->node_weighted_pos.data[Y] += data_[idx].data[Y];
-          cur->node_weighted_pos.data[Z] += data_[idx].data[Z];
-        }
-      }
-    } else {
-      for (Node<T>* child : cur->children) {
-        ComputeNodeMassRecursive(child);
-      }
-
-      for (Node<T>* child : cur->children) {
-        if (child != nullptr) {
-          cur->node_mass += child->node_mass;
-          cur->node_weighted_pos += child->node_weighted_pos;
-        }
-      }
+  // Fills a table of LeafTableSize() bodies. Rows of leaves that are not full
+  // are padded with massless bodies, which contribute nothing.
+  void LoadLeafTable(Point4F* table) const {
+    for (const Node& node : nodes_) {
+      if (!node.IsLeaf()) continue;
+      Point4F* row =
+          table + static_cast<std::size_t>(node.leaf_id) * leaf_max_size_;
+      for (const int i : node.bodies) *row++ = bodies_[i];
+      std::fill_n(row, leaf_max_size_ - node.bodies.size(), Point4F{});
     }
   }
-
-  void LoadPayloadRecursive(Node<T>* cur, Point4F* leaf_node_content_table,
-                            int* leaf_node_size_table) {
-    if (cur->IsLeaf()) {
-      const auto offset = cur->uid * params_.leaf_max_size;
-
-      for (auto i = 0u; i < cur->bodies.size(); ++i) {
-        const auto idx = cur->bodies[i];
-
-        leaf_node_content_table[offset + i] = data_[idx];
-      }
-
-      leaf_node_size_table[cur->uid] = static_cast<int>(cur->bodies.size());
-    } else {
-      // Compute and store center of mass to a member
-      cur->center_of_mass = cur->node_weighted_pos / cur->node_mass;
-      cur->center_of_mass.data[MASS] = cur->node_mass;
-
-      for (Node<T>* child : cur->children) {
-        if (child != nullptr) {
-          LoadPayloadRecursive(child, leaf_node_content_table,
-                               leaf_node_size_table);
-        }
-      }
-    }
-  }
-
-  static int DetermineQuadrant(const BoundingBox<T> box, const T x, const T y,
-                               const T z) {
-    if (x < box.center.data[X]) {
-      if (y < box.center.data[Y]) {
-        if (z < box.center.data[Z]) {
-          return 0;
-        }
-        return 1;
-      }
-      if (z < box.center.data[Z]) {
-        return 2;
-      }
-      return 3;
-    }
-    if (y < box.center.data[Y]) {
-      if (z < box.center.data[Z]) {
-        return 4;
-      }
-      return 5;
-    }
-    if (z < box.center.data[Z]) {
-      return 6;
-    }
-    return 7;
-  }
-
-  // Expose some APIs for Executor
- public:
-  const Node<T>* GetRoot() const { return root_; }
 
  private:
-  static int GetNextLeafId() {
-    static int uid_counter = 0;
-    return uid_counter++;
+  static constexpr int kMaxDepth = 64;
+
+  const Node* Build(const BoundingBox box, std::vector<int> bodies,
+                    const int depth) {
+    if (depth > kMaxDepth) {
+      throw std::runtime_error(
+          "more bodies lie at almost the same position than fit in a leaf "
+          "node");
+    }
+
+    Node& node = nodes_.emplace_back();
+    node.box = box;
+    stats_.max_depth = std::max(depth, stats_.max_depth);
+
+    if (static_cast<int>(bodies.size()) <= leaf_max_size_) {
+      node.leaf_id = stats_.num_leaf_nodes++;
+      node.center_of_mass = CenterOfMass(
+          bodies, [this](const int i) -> const Point4F& { return bodies_[i]; });
+      node.bodies = std::move(bodies);
+      return &node;
+    }
+
+    ++stats_.num_branch_nodes;
+
+    // Bit k of the octant tells on which side of the center axis k is.
+    std::array<std::vector<int>, 8> octants;
+    for (const int i : bodies) {
+      int octant = 0;
+      for (int axis = 0; axis < 3; ++axis) {
+        if (bodies_[i].data[axis] >= box.center.data[axis]) octant |= 1 << axis;
+      }
+      octants[octant].push_back(i);
+    }
+    bodies = {};
+
+    std::vector<const Node*> children;
+    for (int octant = 0; octant < 8; ++octant) {
+      if (octants[octant].empty()) continue;
+      BoundingBox child{box.center, box.size / 2};
+      for (int axis = 0; axis < 3; ++axis) {
+        const float offset = child.size / 2;
+        child.center.data[axis] += (octant >> axis & 1) ? offset : -offset;
+      }
+      node.children[octant] =
+          Build(child, std::move(octants[octant]), depth + 1);
+      children.push_back(node.children[octant]);
+    }
+
+    node.center_of_mass =
+        CenterOfMass(children, [](const Node* child) -> const Point4F& {
+          return child->center_of_mass;
+        });
+    return &node;
   }
 
-  static int GetNextBranchId() {
-    static int uid_counter = 0;
-    return uid_counter++;
+  template <typename Items, typename GetBody>
+  static Point4F CenterOfMass(const Items& items, const GetBody& get) {
+    double mass = 0;
+    std::array<double, 3> weighted{};
+    for (const auto& item : items) {
+      const Point4F& body = get(item);
+      mass += body.data[kMass];
+      for (int axis = 0; axis < 3; ++axis) {
+        weighted[axis] += double{body.data[axis]} * body.data[kMass];
+      }
+    }
+
+    Point4F result{};
+    result.data[kMass] = static_cast<float>(mass);
+    if (mass > 0) {
+      for (int axis = 0; axis < 3; ++axis) {
+        result.data[axis] = static_cast<float>(weighted[axis] / mass);
+      }
+    }
+    return result;
   }
 
-  Node<T>* root_;
-
-  OctreeParams<T> params_;
-  OctreeStatistic statistic_;
-  const PointT* data_;
-  const int data_size_;
+  const std::vector<Point4F>& bodies_;
+  const int leaf_max_size_;
+  std::deque<Node> nodes_;  // a deque never moves its elements
+  const Node* root_ = nullptr;
+  Stats stats_;
 };
+
 }  // namespace oct

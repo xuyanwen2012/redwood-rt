@@ -8,69 +8,86 @@ built on it. This is the code repository for the paper:
 > Yanwen Xu, Ang Li, Tyler Sorensen<br>
 > ISPASS 2023 · [Paper](https://xuyanwen2012.github.io/publications/pdf-ispass.pdf) · [Slides](https://xuyanwen2012.github.io/publications/pdf-ispass-slides.pdf) · [DOI](https://doi.org/10.1109/ISPASS57527.2023.00028) · [Cite](#citation)
 
-## Redwood and Grove
+## Quick start
 
-Old SYCL backend was in https://github.com/xuyanwen2012/new-redwood
+The CPU backend needs only CMake 3.20 and a C++17 compiler:
 
-Old CUDA backend was in https://github.com/xuyanwen2012/redwood
-
-## Getting Started
-
-### Compile Backends
-
-To start, the example accelerator code (e.g., CUDA, SYCL) are located in the `accelerator/cuda` folder.
-
-```
-cd ./accelerator/cuda/
-make
+```sh
+git clone https://github.com/xuyanwen2012/redwood-rt.git
+cd redwood-rt
+cmake -B build
+cmake --build build -j
+./build/examples/nn data/1m_nn_uniform_4f.dat --verify 100
 ```
 
-It will build a static library. 'nvcc' is required. 
+`--verify 100` recomputes the first 100 queries by brute force and compares. To run the tests, use `ctest --test-dir build`. Configuring downloads GoogleTest. Without a network, add `-DREDWOOD_BUILD_TESTS=OFF`.
 
-### Compile Applications
+## Backends
 
-Example application code (e.g., nearest neighbor, barnus-hut) are located in the `examples` folder. And sample input data are located in 'data' folder. 
+Pick one with `-DREDWOOD_BACKEND`. The same programs and tests run on all of them.
 
+| Backend | Configure with | Needs |
+| --- | --- | --- |
+| `cpu` (default) | `cmake -B build` | Nothing else. It runs the leaf kernels serially and is the reference for the tests. |
+| `cuda` | `cmake -B build-cuda -DREDWOOD_BACKEND=cuda` | CUDA Toolkit and CMake 3.24, or an explicit `-DCMAKE_CUDA_ARCHITECTURES=89` |
+| `sycl` | `cmake -B build-sycl -DREDWOOD_BACKEND=sycl -DCMAKE_CXX_COMPILER=icpx` | Intel oneAPI, or Docker with `tools/sycl-docker.sh` |
+
+Tested in December 2026 with GCC 13 and Clang 18 (CPU), CUDA 13.5 on an RTX 4070 Ti SUPER (CUDA), and oneAPI 2026.2 on an x86 CPU device (SYCL). The current code has not been run on the paper's Jetson boards or on an Intel GPU.
+
+The paper also evaluates Duet, a CPU-FPGA system. That backend ran in a simulator, [gem5-duet](https://github.com/angl-dev/gem5-duet/tree/Yanwen), and is not part of the current code. What this repository had of it is under the [`archive/master`](https://github.com/xuyanwen2012/redwood-rt/tree/archive/master/accelerator/duet) tag.
+
+## Workloads
+
+Grove has nine workloads: three programs with three metrics each.
+
+| Program | Computes | `--metric` |
+| --- | --- | --- |
+| `nn` | Nearest neighbor, k-d tree | `euclidean`, `manhattan`, `chebyshev` |
+| `knn` | 32 nearest neighbors, k-d tree | `euclidean`, `manhattan`, `chebyshev` |
+| `barnes` | Barnes-Hut, octree | `gravity`, `gaussian`, `tophat` |
+
+`gaussian` and `tophat` only act over a distance of about 0.1, so they need bodies that close together. In the files in `data/`, whose coordinates go up to 1024, their sums are almost all zero. Use random bodies in a smaller space instead, such as `--extent 10`.
+
+Each takes an input file, or generates random points when there is none. These options matter most for performance:
+
+| Option | Meaning |
+| --- | --- |
+| `-l`, `--leaf` | Maximum leaf node size. Larger leaves move work from the CPU to the accelerator. The default of 32 suits the CPU. On an RTX 4070 Ti SUPER, `knn` is slower than the CPU baseline with 32 and faster with 256, so sweep it for your device. |
+| `-b`, `--batch_size` | Leaf nodes sent to the accelerator at once |
+| `-t`, `--thread` | CPU threads, each with its own two work streams |
+| `-c`, `--cpu` | Baseline that computes everything on the CPU: plain recursion without batches |
+
+Run a program with `--help` for the rest. For example, to compare the accelerator with the CPU baseline:
+
+```sh
+./build-cuda/examples/nn data/1m_nn_uniform_4f.dat -l 256
+./build-cuda/examples/nn data/1m_nn_uniform_4f.dat -l 32 --cpu
 ```
-cd ./examples/nn/
-make cuda
-```
 
-It will build a nn application using the CUDA backend. To run the application, `./cuda`
+## How it works
 
-```
-requires an input file ("data/input_nn_1m_4f.dat")
-Redwood NN demo implementation
-Usage:
-  Nearest Neighbor (NN) [OPTION...] positional parameters
+A query walks the tree on the CPU. When it reaches a leaf, it does not compute the distances itself. It puts the leaf into a batch and lets the next query run. Once every query of the batch waits for a leaf, the accelerator reduces them all in one kernel launch while the CPU works on a second batch. Barnes-Hut queries do not have to wait, so there a batch is launched when it is full. Both sides work on the same shared memory, so nothing is copied explicitly.
 
-  -t, --thread arg      Number of threads (default: 1)
-  -l, --leaf arg        Maximum leaf node size (default: 32)
-  -b, --batch_size arg  Batch size (GPU) (default: 1024)
-  -c, --cpu             Enable CPU baseline
-  -h, --help            Print usage
-```
+| Path | Contents |
+| --- | --- |
+| `include/Redwood/` | The backend interface: shared memory, streams and leaf kernels |
+| `include/Functors/` | Distance metrics and interactions |
+| `accelerator/` | One directory per backend |
+| `examples/knn/`, `examples/barnes/` | The trees, the traversals and the programs |
+| `tests/`, `benchmarks/` | GoogleTest and Google Benchmark suites, for any backend |
 
-Here are some example input arguments
+To add a backend, implement `Core.hpp`, `Usm.hpp` and `Kernel.hpp` in a new directory under `accelerator/`, and add it to the backend selection in `CMakeLists.txt`. `accelerator/cpu/` is the shortest example.
 
-```
-// Running CPU baseline using `-c` flag
-./cuda ../../data/1m_nn_uniform_nn_4f.dat -c
+## Version history
 
-// Running GPU with large 
-./cuda ../../data/1m_nn_uniform_nn_4f.dat -l 1024
+The [`archive/master`](https://github.com/xuyanwen2012/redwood-rt/tree/archive/master) tag keeps the code as it was in 2023. An earlier SYCL version is in [new-redwood](https://github.com/xuyanwen2012/new-redwood).
 
-```
+Results from the current code are not comparable with those of the 2023 code, which had errors that changed how much work a query does:
 
-## Gem5 Simulator Code
-
-https://github.com/angl-dev/gem5-duet/tree/Yanwen
-
-### Misc
-
-`/usr/local/llvm-14.0/bin/clang-format`
-
-## Some workloads lives in another repository
+- **NN:** batched results could go to the wrong query.
+- **k-d tree:** for some input sizes, a leaf held one point too many and overwrote its neighbor.
+- **Barnes-Hut:** node boxes were half their real size, so `theta` acted as if it were twice as large. Distant nodes were also weighted by the query's mass instead of their own.
+- **KNN and Barnes-Hut:** the programs did not use the accelerator.
 
 ## Citation
 

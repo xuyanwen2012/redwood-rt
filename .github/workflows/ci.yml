@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  cpu:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: gcc
+            cxx: g++
+            flags: -Wall -Wextra -Werror
+          - name: clang
+            cxx: clang++
+            flags: -Wall -Wextra -Werror
+          - name: address and undefined sanitizers
+            cxx: g++
+            flags: -fsanitize=address,undefined -fno-sanitize-recover=undefined
+          - name: thread sanitizer
+            cxx: clang++
+            flags: -fsanitize=thread
+    name: CPU, ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -B build -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_CXX_FLAGS="${{ matrix.flags }}"
+      - run: cmake --build build -j4
+      - run: ctest --test-dir build --output-on-failure
+      - run: ./build/examples/nn -n 100000 -m 10000 -t 2 --verify 100
+      - run: ./build/examples/knn -n 100000 -m 1000 -t 2 --verify 100
+      - run: ./build/examples/barnes -n 100000 -m 100 -t 2 --verify 100
+
+  # The runners have no GPU, so this only checks that the backend compiles.
+  cuda:
+    runs-on: ubuntu-24.04
+    name: CUDA, build only
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nvidia-cuda-toolkit
+      - run: cmake -B build -DREDWOOD_BACKEND=cuda -DCMAKE_CUDA_ARCHITECTURES=75
+      - run: cmake --build build -j4

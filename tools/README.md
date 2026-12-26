@@ -1,9 +1,12 @@
 # Tools
 
-## Dataset generators
+- `gen_points.py` writes random input files. It needs NumPy. For example, the files in `data/` hold the same kind of points as:
 
-* Uniform random 
+  ```sh
+  tools/gen_points.py 1m_nn_uniform_4f.dat
+  tools/gen_points.py 1m_nn_normal_4f.dat --distribution normal
+  tools/gen_points.py 2m_bh_uniform_4f.dat -n 2097152 --unit-mass
+  ```
 
-* Fisher's Iris dataset: This dataset contains measurements of the sepal length, sepal width, petal length, and petal width of 150 iris flowers from three different species. The goal is to predict the species of the flower based on the measurements. This dataset has only four dimensions and is a popular dataset for classification problems.
-
-* Wine dataset: This dataset contains measurements of different chemical properties of wines from three different cultivars. The goal is to predict the cultivar based on the measurements. This dataset has 13 dimensions, which is still considered relatively low, and is a popular dataset for classification problems.
+- `run-benchmarks.sh` runs the kernel benchmarks on each backend and writes JSON to `results/`.
+- `sycl-docker.sh` builds and tests the SYCL backend in Intel's oneAPI container.

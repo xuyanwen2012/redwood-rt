@@ -1,9 +1,13 @@
 #pragma once
 
+#include <cstddef>
+#include <new>
 #include <vector>
 
 namespace redwood {
 
+// Memory that both the CPU and the accelerator can access. Call redwood::Init()
+// first: SYCL binds the memory to the context created there.
 void* UsmMalloc(std::size_t n);
 void UsmFree(void* ptr);
 
@@ -26,14 +30,12 @@ class UsmAlloc {
 
   // must not change name
   value_type* allocate(std::size_t n, const void* = nullptr) {
-    return static_cast<value_type*>(UsmMalloc(n * sizeof(value_type)));
+    void* ptr = UsmMalloc(n * sizeof(value_type));
+    if (ptr == nullptr && n > 0) throw std::bad_alloc();
+    return static_cast<value_type*>(ptr);
   }
 
-  void deallocate(pointer p, std::size_t n) {
-    if (p) {
-      UsmFree(p);
-    }
-  }
+  void deallocate(pointer p, std::size_t) { UsmFree(p); }
 };
 
 /* Equality operators */
