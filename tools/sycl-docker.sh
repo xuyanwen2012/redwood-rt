@@ -3,9 +3,9 @@
 # oneAPI container (icpx). SYCL needs the oneAPI compiler + runtime, which we
 # don't install on the host, so everything runs in the container.
 #
-# Devices: the container sees the i9-14900K via the OpenCL CPU device. The
-# /dev/dri passthrough below also exposes an Intel iGPU *if one is enabled in
-# BIOS* (the backend uses default_selector_v, so it would auto-select the GPU).
+# Devices: the container sees the CPU through the OpenCL CPU device. The /dev/dri
+# passthrough below also exposes an Intel GPU if there is one, and the backend
+# then prefers it.
 #
 # Usage:
 #   tools/sycl-docker.sh            # configure + build + ctest (correctness)

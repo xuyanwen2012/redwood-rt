@@ -1,6 +1,6 @@
 #pragma once
 // Shared setup for the kernel benchmarks. Mirrors the test fixtures
-// (tests/test_*_kernel/reduction.cpp) but sized for performance measurement and
+// (tests/test_*_kernel.cpp, tests/test_*_reduction.cpp) but sized for performance measurement and
 // reused across the three algorithm benchmarks.
 #include <benchmark/benchmark.h>
 

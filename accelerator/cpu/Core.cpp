@@ -9,9 +9,7 @@ namespace redwood {
 // same application/runtime code that targets CUDA or SYCL also links and runs
 // unchanged against this reference backend.
 
-int stored_num_threads = 1;
-
-void Init(int num_threads) { stored_num_threads = num_threads; }
+void Init(int /*num_threads*/) {}
 
 void DeviceSynchronize() {}
 

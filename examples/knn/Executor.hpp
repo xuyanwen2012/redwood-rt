@@ -1,237 +1,96 @@
 #pragma once
 
-#include "../nn/KDTree.hpp"
-#include "GlobalVars.hpp"
-#include "ReducerHandler.hpp"
+#include <algorithm>
+#include <vector>
 
-using Task = std::pair<int, Point4F>;
+#include "KdTree.hpp"
+#include "LeafReducer.hpp"
 
-enum class ExecutionState { kWorking, kFinished };
-
-struct CallStackField {
-  kdt::Node* current;
-  int axis;
-  float train;
-  kdt::Dir dir;
-};
-
-// Knn Algorithm
+// One nearest-neighbor query, written as a hand-rolled coroutine.
+//
+// The traversal is guided: whether to visit the far side of a split depends on
+// the distances found in earlier leaves. So Resume() runs until it reaches a
+// leaf, asks the reducer for it, and returns. The caller resumes it after the
+// batch has been reduced. Running many executors in turn hides the latency.
+template <int K, typename Functor>
 class Executor {
  public:
-  Executor() = delete;
+  using Reducer = LeafReducer<K, Functor>;
 
-  // Thread id, i.e., [0, .., n_threads]
-  // Stream id in the thread, i.e., [0, 1]
-  // My id in the group executor, i.e., [0,...,1023]
-  Executor(const int tid, const int stream_id, const int uid)
-      : cur_(),
-        state_(ExecutionState::kFinished),
-        my_tid_(tid),
-        my_stream_id_(stream_id),
-        my_uid_(uid) {
-    stack_.reserve(16);
-    my_assigned_result_addr = rdc::RequestResultAddr(stream_id, uid);
+  Executor(const kdt::KdTree& tree, Reducer& reducer, const int tid,
+           const int stream_id, const int slot)
+      : tree_(&tree),
+        reducer_(&reducer),
+        result_(reducer.Result(tid, stream_id, slot)),
+        tid_(tid),
+        stream_id_(stream_id),
+        slot_(slot) {
+    stack_.reserve(32);
   }
 
-  _NODISCARD bool Finished() const {
-    return state_ == ExecutionState::kFinished;
-  }
+  [[nodiscard]] bool Finished() const { return finished_; }
 
-  void SetQuery(const Task& task) { my_task_ = task; }
-
-  void StartQuery() {
+  // `out` receives the K distances, nearest first, once the query finishes.
+  void StartQuery(const Point4F& query, float* out) {
+    query_ = query;
+    out_ = out;
+    finished_ = false;
     stack_.clear();
-    result_set->Reset();
-    Execute();
+    result_->Reset();
+    cur_ = tree_->Root();
+    Resume();
   }
 
-  void Resume() { Execute(); }
+  void Resume() {
+    constexpr Functor functor;
 
-  void CpuTraverse() {
-    result_set->Reset();
-
-    TraversalRecursive(tree_ref->root_);
-
-    final_results1[my_task_.first] = result_set->WorstDist();
-  }
-
-  void CpuTraverse2() {
-    result_set->Reset();
-
-    TraversalRecursive2(tree_ref->root_);
-
-    final_results2[my_task_.first] = result_set->WorstDist();
-  }
-
- protected:
-  void Execute() {
-    constexpr dist::Euclidean functor;
-
-    if (state_ == ExecutionState::kWorking) goto my_resume_point;
-    state_ = ExecutionState::kWorking;
-    cur_ = tree_ref->root_;
-
-    // Begin Iteration
-    while (cur_ != nullptr || !stack_.empty()) {
-      // Traverse all the way to left most leaf node
+    while (true) {
       while (cur_ != nullptr) {
         if (cur_->IsLeaf()) {
-          // **** Reduction at Leaf Node (replaced with Redwood API) ****
-
-          if constexpr (kDebugMod) {
-            leaf_node_visited2[my_task_.first].push_back(cur_->uid);
-          }
-
-          // Redwood ReduceLeaf
-          rdc::ReduceLeafNode(my_stream_id_, my_task_, cur_->uid);
-
-          // ****************************
-
-          // **** Coroutine Reuturn (API) ****
+          reducer_->ReduceLeafNode(tid_, stream_id_, slot_, query_,
+                                   cur_->leaf_id);
+          cur_ = nullptr;  // continue from the stack when resumed
           return;
-        my_resume_point:
-          // ****************************
-
-          cur_ = nullptr;
-          continue;
         }
 
-        // **** Reduction at tree node ****
-        const unsigned accessor_idx =
-            tree_ref->v_acc_[cur_->node_type.tree.idx_mid];
-        const float dist =
-            functor(tree_ref->in_data_ref_[accessor_idx], my_task_.second);
+        result_->Insert(functor(cur_->point, query_));
 
-        result_set->Insert(dist);
-        // **********************************
-
-        // Determine which child node to traverse next
-        const auto axis = cur_->node_type.tree.axis;
-        const auto train = tree_ref->in_data_ref_[accessor_idx].data[axis];
-        const auto dir = my_task_.second.data[axis] < train ? kdt::Dir::kLeft
-                                                            : kdt::Dir::kRight;
-
-        // Recursion 1
-        stack_.push_back({cur_, axis, train, dir});
-        cur_ = cur_->GetChild(dir);
+        const float split = cur_->point.data[cur_->axis];
+        const float coord = query_.data[cur_->axis];
+        const auto near = coord < split ? kdt::Dir::kLeft : kdt::Dir::kRight;
+        stack_.push_back({cur_->GetChild(kdt::FlipDir(near)),
+                          functor(coord, split)});
+        cur_ = cur_->GetChild(near);
       }
 
-      if (!stack_.empty()) {
-        const auto [last_cur, axis, train, dir] = stack_.back();
-        stack_.pop_back();
-
-        if (const auto diff = functor(my_task_.second.data[axis], train);
-            diff < result_set->WorstDist()) {
-          // Recursion 2
-          cur_ = last_cur->GetChild(FlipDir(dir));
-        }
-      }
-    }
-
-    // Done traversals
-    state_ = ExecutionState::kFinished;
-
-    final_results2[my_task_.first] = result_set->WorstDist();
-  }
-
-  void TraversalRecursive(const kdt::Node* cur) {
-    constexpr dist::Euclidean functor;
-
-    if (cur->IsLeaf()) {
-      if constexpr (kDebugMod) {
-        leaf_node_visited1[my_task_.first].push_back(cur->uid);
+      if (stack_.empty()) {
+        std::copy_n(result_->rank, K, out_);
+        finished_ = true;
+        return;
       }
 
-      // **** Reduction at leaf node ****
-      const auto leaf_addr = rdc::LntDataAddrAt(cur->uid);
-      for (int i = 0; i < rdc::stored_max_leaf_size; ++i) {
-        const float dist = functor(leaf_addr[i], my_task_.second);
-        result_set->Insert(dist);
-      }
-      // **********************************
-    } else {
-      // **** Reduction at tree node ****
-      const unsigned accessor_idx =
-          tree_ref->v_acc_[cur->node_type.tree.idx_mid];
-      const float dist =
-          functor(tree_ref->in_data_ref_[accessor_idx], my_task_.second);
-      result_set->Insert(dist);
-      // **********************************
-
-      // Determine which child node to traverse next
-      const auto axis = cur->node_type.tree.axis;
-      const auto train = tree_ref->in_data_ref_[accessor_idx].data[axis];
-      const auto dir = my_task_.second.data[axis] < train ? kdt::Dir::kLeft
-                                                          : kdt::Dir::kRight;
-
-      // Will update 'k_dist' (dependency)
-      TraversalRecursive(cur->GetChild(dir));
-
-      // Check if we need to traverse the other side (optional)
-      if (const auto diff = functor(my_task_.second.data[axis], train);
-          diff < result_set->WorstDist()) {
-        TraversalRecursive(cur->GetChild(FlipDir(dir)));
-      }
+      const auto [far_child, split_dist] = stack_.back();
+      stack_.pop_back();
+      if (split_dist < result_->WorstDist()) cur_ = far_child;
     }
   }
 
-  void TraversalRecursive2(const kdt::Node* cur) {
-    constexpr dist::Euclidean functor;
-
-    if (cur->IsLeaf()) {
-      if constexpr (kDebugMod) {
-        leaf_node_visited2[my_task_.first].push_back(cur->uid);
-      }
-
-      // **** Reduction at leaf node ****
-      const auto leaf_addr = rdc::LntDataAddrAt(cur->uid);
-      for (int i = 0; i < rdc::stored_max_leaf_size; ++i) {
-        const float dist = functor(leaf_addr[i], my_task_.second);
-        result_set->Insert(dist);
-      }
-      // **********************************
-    } else {
-      // **** Reduction at tree node ****
-      const unsigned accessor_idx =
-          tree_ref->v_acc_[cur->node_type.tree.idx_mid];
-      const float dist =
-          functor(tree_ref->in_data_ref_[accessor_idx], my_task_.second);
-      result_set->Insert(dist);
-      // **********************************
-
-      // Determine which child node to traverse next
-      const auto axis = cur->node_type.tree.axis;
-      const auto train = tree_ref->in_data_ref_[accessor_idx].data[axis];
-      const auto dir = my_task_.second.data[axis] < train ? kdt::Dir::kLeft
-                                                          : kdt::Dir::kRight;
-
-      // Will update 'k_dist' (dependency)
-      TraversalRecursive2(cur->GetChild(dir));
-
-      // Check if we need to traverse the other side (optional)
-      if (const auto diff = functor(my_task_.second.data[axis], train);
-          diff < result_set->WorstDist()) {
-        TraversalRecursive2(cur->GetChild(FlipDir(dir)));
-      }
-    }
-  }
-
- public:
-  // Current processing task and its result (kSet)
-  Task my_task_;
-
-  union {
-    float* my_assigned_result_addr;
-    KnnSet<float, kK>* result_set = nullptr;
+ private:
+  struct Pending {
+    const kdt::Node* far_child;
+    float split_dist;
   };
 
-  // Couroutine related
-  std::vector<CallStackField> stack_;
-  kdt::Node* cur_;
-  ExecutionState state_;
+  const kdt::KdTree* tree_;
+  Reducer* reducer_;
+  KnnSet<float, K>* result_;
+  int tid_;
+  int stream_id_;
+  int slot_;
 
-  // Store some reference used
-  const int my_tid_;
-  const int my_stream_id_;
-  const int my_uid_;
+  Point4F query_{};
+  float* out_ = nullptr;
+  const kdt::Node* cur_ = nullptr;
+  std::vector<Pending> stack_;
+  bool finished_ = true;
 };

@@ -1,22 +1,20 @@
-#include <iostream>
+#include <limits>
 #include <vector>
 
 #include "CudaUtils.cuh"
 #include "Functors/DistanceMetrics.hpp"
 #include "Redwood/Kernel.hpp"
 #include "Redwood/Point.hpp"
-#include "nn/Reductions.cuh"
 
 namespace redwood {
 
 extern std::vector<cudaStream_t> streams;
 
 ////////////////////////////////////////////////////////////////////////////////
-// Device kernels for the Barnes-Hut and KNN leaf reductions
+// Device kernels for the leaf reductions
 //
 // One thread per active slot. These mirror the CPU/SYCL backends' semantics so
-// the same brute-force-oracle tests validate all three. (The NN path keeps its
-// existing warp-reduction kernel, FindMinDistWarp6.)
+// the same brute-force-oracle tests validate all three.
 ////////////////////////////////////////////////////////////////////////////////
 
 template <typename T, typename Functor>
@@ -26,11 +24,12 @@ __global__ void BarnesKernelImpl(const T* lnt, const T* q, const int* node_idx,
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= num_active) return;
   const int leaf_id = node_idx[i];
+  if (leaf_id < 0) return;
   const T qi = q[i];
 
   float my_sum = 0.0f;
   for (int j = 0; j < max_leaf_size; ++j) {
-    my_sum += functor(qi, lnt[leaf_id * max_leaf_size + j]);
+    my_sum += functor(lnt[leaf_id * max_leaf_size + j], qi);
   }
   out[i] += my_sum;
 }
@@ -42,6 +41,7 @@ __global__ void KnnKernelImpl(const T* lnt, const T* q, const int* node_idx,
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= num_active) return;
   const int leaf_id = node_idx[i];
+  if (leaf_id < 0) return;
   const T qi = q[i];
 
   // Load the running K-nearest set into registers, merge, write back.
@@ -65,11 +65,8 @@ __global__ void KnnKernelImpl(const T* lnt, const T* q, const int* node_idx,
   for (int t = 0; t < K; ++t) out[i * K + t] = rank[t];
 }
 
-// Nearest-neighbor leaf reduction, grid-stride one-thread-per-slot (mirrors the
-// BH/KNN kernels). Replaces the single-block warp kernel FindMinDistWarp6, which
-// launched dim_grid(1,1,1) and so used only one SM regardless of GPU size --
-// fine for the original fixed 1024-wide batch, but it cannot scale with
-// num_active. This version covers the whole GPU.
+// One thread per slot, so the launch grows with num_active and can fill the
+// whole GPU.
 template <typename T, typename Functor>
 __global__ void NnMinKernelImpl(const T* lnt, const T* q, const int* node_idx,
                                 float* out, int num_active, int max_leaf_size,
@@ -77,7 +74,7 @@ __global__ void NnMinKernelImpl(const T* lnt, const T* q, const int* node_idx,
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= num_active) return;
   const int leaf_id = node_idx[i];
-  if (leaf_id < 0) return;  // slot not active this pass (uid-indexed batch)
+  if (leaf_id < 0) return;
   const T qi = q[i];
 
   float my_min = std::numeric_limits<float>::max();

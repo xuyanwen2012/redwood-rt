@@ -10,10 +10,9 @@ namespace redwood {
 
 // Serial reference implementation of the nearest-neighbor leaf-node reduction.
 //
-// This mirrors the externally-observable behaviour of the CUDA kernel
-// (CudaNnNaive / FindMinDistWarp6): for each active query slot, compute the
-// minimum distance to the points in its assigned leaf node, then fold that into
-// the running result with a min(). Because it runs synchronously, the matching
+// This mirrors the externally-observable behaviour of the CUDA kernel: for each
+// active query slot, compute the minimum distance to the points in its assigned
+// leaf node, then fold that into the running result with a min(). Because it runs synchronously, the matching
 // DeviceStreamSynchronize() in Core.cpp is a no-op.
 template <typename T, typename Functor>
 void NearestNeighborKernel(int /*tid*/, int /*stream_id*/, const T* u_lnt,
@@ -22,7 +21,7 @@ void NearestNeighborKernel(int /*tid*/, int /*stream_id*/, const T* u_lnt,
                            Functor functor) {
   for (int i = 0; i < num_active; ++i) {
     const int leaf_id = u_node_idx[i];
-    if (leaf_id < 0) continue;  // slot not active this pass (uid-indexed batch)
+    if (leaf_id < 0) continue;
     const T q = u_q[i];
 
     auto my_min = std::numeric_limits<float>::max();
@@ -43,11 +42,12 @@ void BarnesKernel(int /*tid*/, int /*stream_id*/, const T* u_lnt,
                   int num_active, float* u_out, Functor functor) {
   for (int i = 0; i < num_active; ++i) {
     const int leaf_id = u_node_idx[i];
+    if (leaf_id < 0) continue;
     const T q = u_q[i];
 
     float my_sum = 0.0f;
     for (int j = 0; j < max_leaf_size; ++j) {
-      my_sum += functor(q, u_lnt[leaf_id * max_leaf_size + j]);
+      my_sum += functor(u_lnt[leaf_id * max_leaf_size + j], q);
     }
     u_out[i] += my_sum;
   }
@@ -75,6 +75,7 @@ void KnnKernel(int /*tid*/, int /*stream_id*/, const T* u_lnt,
                int num_active, float* u_out, Functor functor) {
   for (int i = 0; i < num_active; ++i) {
     const int leaf_id = u_node_idx[i];
+    if (leaf_id < 0) continue;
     const T q = u_q[i];
     float* rank = u_out + i * K;
 

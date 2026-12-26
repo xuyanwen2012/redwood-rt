@@ -3,12 +3,13 @@
 #include <sycl/sycl.hpp>
 
 #include <limits>
+#include <vector>
 
 #include "Consts.hpp"
 #include "Functors/DistanceMetrics.hpp"
 #include "Redwood/Point.hpp"
 
-extern sycl::queue g_queues[kNumStreams];
+extern std::vector<sycl::queue> g_queues;
 
 namespace redwood {
 
@@ -18,16 +19,16 @@ namespace redwood {
 // folds it into the running result. Submitted async to the stream's queue;
 // the matching DeviceStreamSynchronize() waits on it.
 template <typename T, typename Functor>
-void NearestNeighborKernel(int /*tid*/, int stream_id, const T* u_lnt,
+void NearestNeighborKernel(int tid, int stream_id, const T* u_lnt,
                            int max_leaf_size, const T* u_q,
                            const int* u_node_idx, int num_active, float* u_out,
                            Functor functor) {
   if (num_active <= 0) return;
-  g_queues[stream_id].submit([&](sycl::handler& h) {
+  g_queues[tid * kNumStreams + stream_id].submit([&](sycl::handler& h) {
     h.parallel_for(sycl::range<1>(num_active), [=](sycl::id<1> idx) {
       const int i = static_cast<int>(idx[0]);
       const int leaf_id = u_node_idx[i];
-      if (leaf_id < 0) return;  // slot not active this pass (uid-indexed batch)
+      if (leaf_id < 0) return;
       const T q = u_q[i];
 
       float my_min = std::numeric_limits<float>::max();
@@ -43,19 +44,20 @@ void NearestNeighborKernel(int /*tid*/, int stream_id, const T* u_lnt,
 // Barnes-Hut leaf reduction: one work-item per active slot sums the leaf's
 // interactions and folds the result into u_out[i].
 template <typename T, typename Functor>
-void BarnesKernel(int /*tid*/, int stream_id, const T* u_lnt, int max_leaf_size,
+void BarnesKernel(int tid, int stream_id, const T* u_lnt, int max_leaf_size,
                   const T* u_q, const int* u_node_idx, int num_active,
                   float* u_out, Functor functor) {
   if (num_active <= 0) return;
-  g_queues[stream_id].submit([&](sycl::handler& h) {
+  g_queues[tid * kNumStreams + stream_id].submit([&](sycl::handler& h) {
     h.parallel_for(sycl::range<1>(num_active), [=](sycl::id<1> idx) {
       const int i = static_cast<int>(idx[0]);
       const int leaf_id = u_node_idx[i];
+      if (leaf_id < 0) return;
       const T q = u_q[i];
 
       float my_sum = 0.0f;
       for (int j = 0; j < max_leaf_size; ++j) {
-        my_sum += functor(q, u_lnt[leaf_id * max_leaf_size + j]);
+        my_sum += functor(u_lnt[leaf_id * max_leaf_size + j], q);
       }
       u_out[i] += my_sum;
     });
@@ -65,14 +67,15 @@ void BarnesKernel(int /*tid*/, int stream_id, const T* u_lnt, int max_leaf_size,
 // KNN leaf reduction: one work-item per active slot merges the leaf's distances
 // into the running sorted K-nearest set at u_out + i*K.
 template <typename T, int K, typename Functor>
-void KnnKernel(int /*tid*/, int stream_id, const T* u_lnt, int max_leaf_size,
+void KnnKernel(int tid, int stream_id, const T* u_lnt, int max_leaf_size,
                const T* u_q, const int* u_node_idx, int num_active,
                float* u_out, Functor functor) {
   if (num_active <= 0) return;
-  g_queues[stream_id].submit([&](sycl::handler& h) {
+  g_queues[tid * kNumStreams + stream_id].submit([&](sycl::handler& h) {
     h.parallel_for(sycl::range<1>(num_active), [=](sycl::id<1> idx) {
       const int i = static_cast<int>(idx[0]);
       const int leaf_id = u_node_idx[i];
+      if (leaf_id < 0) return;
       const T q = u_q[i];
       float* rank = u_out + i * K;
 

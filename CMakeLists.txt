@@ -11,6 +11,7 @@ project(redwood VERSION 1.0.0 LANGUAGES CXX)
 set(REDWOOD_BACKEND "cpu" CACHE STRING "Accelerator backend: cpu | cuda | sycl")
 set_property(CACHE REDWOOD_BACKEND PROPERTY STRINGS cpu cuda sycl)
 
+option(REDWOOD_BUILD_EXAMPLES "Build the Grove workloads in examples/" ON)
 option(REDWOOD_BUILD_TESTS "Build the unit test suite" ON)
 option(REDWOOD_BUILD_BENCHMARKS "Build the Google Benchmark suite" OFF)
 
@@ -48,6 +49,13 @@ elseif(REDWOOD_BACKEND STREQUAL "sycl")
   add_subdirectory(accelerator/sycl)
 else()
   message(FATAL_ERROR "Unknown REDWOOD_BACKEND='${REDWOOD_BACKEND}' (expected cpu|cuda|sycl).")
+endif()
+
+# ---------------------------------------------------------------------------
+# Examples: the Grove workloads
+# ---------------------------------------------------------------------------
+if(REDWOOD_BUILD_EXAMPLES)
+  add_subdirectory(examples)
 endif()
 
 # ---------------------------------------------------------------------------

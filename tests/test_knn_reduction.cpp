@@ -10,7 +10,7 @@
 #include <random>
 #include <vector>
 
-#include "../examples/nn/KnnSet.hpp"
+#include "../examples/knn/KnnSet.hpp"
 #include "Functors/DistanceMetrics.hpp"
 #include "Redwood/Core.hpp"
 #include "Redwood/Kernel.hpp"

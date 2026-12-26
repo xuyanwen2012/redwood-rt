@@ -3,35 +3,35 @@
 #include <sycl/sycl.hpp>
 
 #include <iostream>
+#include <vector>
 
 #include "Consts.hpp"
 
 // Backend-wide SYCL state, shared with Usm.cpp and Kernel.cpp via extern.
-// The context must be created and stored here (the previous version left the
-// global `ctx` default-constructed, so USM allocations used the wrong context).
+// USM allocations bind to this context, so Init() must run before UsmMalloc().
 sycl::device g_device;
 sycl::context g_context;
-sycl::queue g_queues[kNumStreams];
+std::vector<sycl::queue> g_queues;  // kNumStreams per CPU thread
 
 namespace redwood {
 
-void Init(int /*num_threads*/) {
+void Init(int num_threads) {
   // default_selector_v picks the best available device. In CI / containers
   // that is typically the OpenCL CPU runtime; on a SYCL-capable GPU it picks
-  // the GPU. (The old code hard-coded gpu_selector_v, which aborts when no GPU
-  // is present.)
+  // the GPU. gpu_selector_v would abort when no GPU is present.
   g_device = sycl::device(sycl::default_selector_v);
   g_context = sycl::context(g_device);
-  for (int i = 0; i < kNumStreams; ++i) {
-    g_queues[i] = sycl::queue(g_context, g_device);
+  g_queues.clear();
+  for (int i = 0; i < num_threads * kNumStreams; ++i) {
+    g_queues.emplace_back(g_context, g_device);
   }
 
   std::cout << "redwood(SYCL)::Init device: "
             << g_device.get_info<sycl::info::device::name>() << std::endl;
 }
 
-void DeviceStreamSynchronize(int /*tid*/, int stream_id) {
-  g_queues[stream_id].wait();
+void DeviceStreamSynchronize(int tid, int stream_id) {
+  g_queues[tid * kNumStreams + stream_id].wait();
 }
 
 void DeviceSynchronize() {
