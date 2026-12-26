@@ -1,5 +1,13 @@
 # Redwood heterogeneous framework
 
+Redwood is a framework for tree traversal workloads on shared-memory heterogeneous systems:
+the CPU walks the tree while an accelerator computes the nodes. Grove is the benchmark suite
+built on it. This is the code repository for the paper:
+
+> **Redwood: Flexible and Portable Heterogeneous Tree Traversal Workloads**<br>
+> Yanwen Xu, Ang Li, Tyler Sorensen<br>
+> ISPASS 2023 · [Paper](https://xuyanwen2012.github.io/publications/pdf-ispass.pdf) · [Slides](https://xuyanwen2012.github.io/publications/pdf-ispass-slides.pdf) · [DOI](https://doi.org/10.1109/ISPASS57527.2023.00028) · [Cite](#citation)
+
 ## Redwood and Grove
 
 Old SYCL backend was in https://github.com/xuyanwen2012/new-redwood
@@ -64,6 +72,18 @@ https://github.com/angl-dev/gem5-duet/tree/Yanwen
 
 ## Some workloads lives in another repository
 
+## Citation
 
+If you use Redwood or Grove in your research, please cite:
 
-
+```bibtex
+@inproceedings{xu2023redwood,
+  title     = {Redwood: Flexible and Portable Heterogeneous Tree Traversal Workloads},
+  author    = {Xu, Yanwen and Li, Ang and Sorensen, Tyler},
+  booktitle = {2023 IEEE International Symposium on Performance Analysis of Systems and Software (ISPASS)},
+  year      = {2023},
+  pages     = {201--213},
+  publisher = {IEEE},
+  doi       = {10.1109/ISPASS57527.2023.00028}
+}
+```

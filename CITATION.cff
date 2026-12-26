@@ -1,0 +1,38 @@
+cff-version: 1.2.0
+message: "If you use Redwood or Grove, please cite the ISPASS 2023 paper."
+title: "Redwood"
+type: software
+authors:
+  - family-names: Xu
+    given-names: Yanwen
+  - family-names: Li
+    given-names: Ang
+  - family-names: Sorensen
+    given-names: Tyler
+repository-code: "https://github.com/xuyanwen2012/redwood-rt"
+preferred-citation:
+  type: conference-paper
+  title: "Redwood: Flexible and Portable Heterogeneous Tree Traversal Workloads"
+  authors:
+    - family-names: Xu
+      given-names: Yanwen
+    - family-names: Li
+      given-names: Ang
+    - family-names: Sorensen
+      given-names: Tyler
+  collection-title: "2023 IEEE International Symposium on Performance Analysis of Systems and Software (ISPASS)"
+  conference:
+    name: "ISPASS 2023"
+    city: Raleigh
+    region: NC
+    country: US
+    date-start: 2023-04-23
+    date-end: 2023-04-25
+  publisher:
+    name: IEEE
+  year: 2023
+  month: 4
+  start: 201
+  end: 213
+  doi: 10.1109/ISPASS57527.2023.00028
+  url: "https://ieeexplore.ieee.org/document/10158162"
