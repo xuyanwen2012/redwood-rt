@@ -108,6 +108,16 @@ Results from the current code are not comparable with those of the 2023 code, wh
 - **Barnes-Hut:** node boxes were half their real size, so `theta` acted as if it were twice as large. Distant nodes were also weighted by the query's mass instead of their own.
 - **KNN and Barnes-Hut:** the programs did not use the accelerator.
 
+## Paper errata
+
+Found while updating this repository in December 2026:
+
+- **Section IV-A:** Barnes-Hut uses θ = 0.1, not 0.01. The 2022 code halved the size of node boxes, so the equivalent here is `--theta 0.2`.
+- **Section VI:** the highest speedup on the Jetson Nano is about 7.6× (NN Euclidean, Fig. 4), not 6.9× (NN Manhattan).
+- **Fig. 2:** the 8.12× speedup is for KNN Euclidean on the Jetson Xavier with leaf size 512, not for NN on the Jetson Nano with leaf size 1024.
+- **Table III:** the average CPU leaf size on the Jetson Nano is 145, not 115. The ratio of 2.26 is correct.
+- **Fig. 5:** at leaf size 512, Duet is at about 9.6×, but Section VI-A says 7.58×. We cannot tell which is right.
+
 ## Citation
 
 If you use Redwood or Grove in your research, please cite:
