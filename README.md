@@ -1,7 +1,8 @@
 # Redwood heterogeneous framework
 
-Redwood is a framework for tree traversal workloads on shared-memory heterogeneous systems:
-the CPU walks the tree while an accelerator computes the nodes. Grove is the benchmark suite
+Redwood is a framework for tree traversal workloads on shared-memory heterogeneous systems,
+such as an SoC whose CPU and integrated GPU use the same memory. The CPU walks the tree while an
+accelerator computes the nodes. Grove is the benchmark suite
 built on it. This is the code repository for the paper:
 
 > **Redwood: Flexible and Portable Heterogeneous Tree Traversal Workloads**<br>
@@ -77,6 +78,24 @@ A query walks the tree on the CPU. When it reaches a leaf, it does not compute t
 | `tests/`, `benchmarks/` | GoogleTest and Google Benchmark suites, for any backend |
 
 To add a backend, implement `Core.hpp`, `Usm.hpp` and `Kernel.hpp` in a new directory under `accelerator/`, and add it to the backend selection in `CMakeLists.txt`. `accelerator/cpu/` is the shortest example.
+
+## Related work, and when this fits
+
+The comparison below follows Section VII of the [paper](https://xuyanwen2012.github.io/publications/redwood/#sec-vii).
+
+| Work | How Redwood differs |
+| --- | --- |
+| Tree traversals for a CPU, a discrete GPU or a discrete FPGA | Each targets one type of processor. Redwood uses the CPU and the accelerator together. |
+| Adaptive CPU-GPU partitioning and work stealing | Both processors run identical tasks. Redwood gives the traversal to the CPU and the node computations to the accelerator. |
+| A Fast Multipole Method with a similar CPU-GPU split | Its split is not flexible. In Redwood, the leaf node size moves work from one side to the other. |
+
+The paper is relevant if your work is about:
+
+- splitting work between a CPU and an integrated GPU or FPGA that share memory
+- Barnes-Hut, nearest neighbor or k-nearest neighbor search on such a chip
+- benchmarks for shared-memory heterogeneous systems
+
+For applications that are not tree traversals, see [BetterTogether](https://github.com/ucsc-redwood/better-together) (IISWC 2025), which pipelines the stages of an application across the CPU cores and the integrated GPU.
 
 ## Version history
 
