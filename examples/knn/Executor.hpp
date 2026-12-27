@@ -38,6 +38,7 @@ class Executor {
     stack_.clear();
     result_->Reset();
     cur_ = tree_->Root();
+    offset_ = {};
     Resume();
   }
 
@@ -58,8 +59,10 @@ class Executor {
         const float split = cur_->point.data[cur_->axis];
         const float coord = query_.data[cur_->axis];
         const auto near = coord < split ? kdt::Dir::kLeft : kdt::Dir::kRight;
-        stack_.push_back(
-            {cur_->GetChild(kdt::FlipDir(near)), functor(coord, split)});
+        Point4F far_offset = offset_;
+        far_offset.data[cur_->axis] = coord - split;
+        stack_.push_back({cur_->GetChild(kdt::FlipDir(near)), far_offset,
+                          functor(coord, split)});
         cur_ = cur_->GetChild(near);
       }
 
@@ -69,15 +72,22 @@ class Executor {
         return;
       }
 
-      const auto [far_child, split_dist] = stack_.back();
+      const Pending next = stack_.back();
       stack_.pop_back();
-      if (split_dist < result_->WorstDist()) cur_ = far_child;
+      // The distance to the splitting plane is cheaper to check than the
+      // distance to the far cell, and rules out most of them.
+      const float worst = result_->WorstDist();
+      if (next.split_dist < worst && functor(next.offset, Point4F{}) < worst) {
+        cur_ = next.far_child;
+        offset_ = next.offset;
+      }
     }
   }
 
  private:
   struct Pending {
     const kdt::Node* far_child;
+    Point4F offset;
     float split_dist;
   };
 
@@ -91,6 +101,7 @@ class Executor {
   Point4F query_{};
   float* out_ = nullptr;
   const kdt::Node* cur_ = nullptr;
+  Point4F offset_{};  // how far the query lies outside the cell of cur_
   std::vector<Pending> stack_;
   bool finished_ = true;
 };

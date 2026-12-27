@@ -85,6 +85,21 @@ TEST(Octree, PadsLeavesWithMasslessBodies) {
   EXPECT_NEAR(mass, expected, 1e-3);
 }
 
+TEST(Octree, LeafSizesCoverEveryBody) {
+  const auto bodies = RandBodies(1000);
+  const oct::Octree tree(bodies, 32);
+  std::vector<int> sizes(tree.GetStats().num_leaf_nodes, -1);
+  tree.LoadLeafSizes(sizes.data());
+
+  int total = 0;
+  for (const int size : sizes) {
+    EXPECT_GT(size, 0);
+    EXPECT_LE(size, 32);
+    total += size;
+  }
+  EXPECT_EQ(total, 1000);
+}
+
 TEST(Octree, ReportsCoincidentBodies) {
   // They can never be split apart, which used to recurse forever.
   const std::vector<Point4F> same(33, Point4F{{1, 2, 3, 1}});

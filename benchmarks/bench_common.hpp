@@ -1,7 +1,7 @@
 #pragma once
 // Shared setup for the kernel benchmarks. Mirrors the test fixtures
-// (tests/test_*_kernel.cpp, tests/test_*_reduction.cpp) but sized for performance measurement and
-// reused across the three algorithm benchmarks.
+// (tests/test_*_kernel.cpp, tests/test_*_reduction.cpp) but sized for
+// performance measurement and reused across the three algorithm benchmarks.
 #include <benchmark/benchmark.h>
 
 #include <cstddef>
@@ -37,6 +37,7 @@ inline Point4F RandBody(std::mt19937& rng) {
 
 // Owns the USM buffers the leaf-reduction kernels consume:
 //   u_lnt      : num_leaves * max_leaf_size points (the leaf-node table)
+//   u_leaf_size: points in each leaf (here every leaf is full)
 //   u_q        : num_active query points
 //   u_node_idx : num_active leaf assignments (which leaf each slot reduces)
 //   u_out      : num_active * k result floats (k=1 for NN/BH, K for KNN)
@@ -50,6 +51,7 @@ struct KernelInputs {
 
   Point4F* u_lnt = nullptr;
   Point4F* u_q = nullptr;
+  int* u_leaf_size = nullptr;
   int* u_node_idx = nullptr;
   float* u_out = nullptr;
 
@@ -65,6 +67,9 @@ struct KernelInputs {
     u_lnt = redwood::UsmMalloc<Point4F>(lnt_n);
     for (std::size_t i = 0; i < lnt_n; ++i)
       u_lnt[i] = bodies ? RandBody(rng) : RandPoint(rng);
+
+    u_leaf_size = redwood::UsmMalloc<int>(num_leaves);
+    for (int i = 0; i < num_leaves; ++i) u_leaf_size[i] = max_leaf_size;
 
     u_q = redwood::UsmMalloc<Point4F>(num_active);
     u_node_idx = redwood::UsmMalloc<int>(num_active);
@@ -86,6 +91,7 @@ struct KernelInputs {
 
   void Free() {
     redwood::UsmFree(u_lnt);
+    redwood::UsmFree(u_leaf_size);
     redwood::UsmFree(u_q);
     redwood::UsmFree(u_node_idx);
     redwood::UsmFree(u_out);
@@ -93,11 +99,12 @@ struct KernelInputs {
 };
 
 // Args applied to every algorithm benchmark. Each point is (leaf, num_active):
-//   * leaf-size study  : sweep leaf {32..1024} at num_active=1024 (paper Table III knob)
+//   * leaf-size study  : sweep leaf {32..1024} at num_active=1024 (paper Table
+//   III knob)
 //   * scaling study    : sweep num_active {16K, 256K} at leaf=128
-// The scaling study is what saturates a GPU -- at num_active=1024 only a handful
-// of thread blocks launch, so the GPU sits ~99% idle and the comparison is
-// dominated by launch overhead. CPU kernels here are single-threaded serial.
+// The scaling study is what saturates a GPU -- at num_active=1024 only a
+// handful of thread blocks launch, so the GPU sits ~99% idle and the comparison
+// is dominated by launch overhead. CPU kernels here are single-threaded serial.
 inline void RedwoodArgs(benchmark::internal::Benchmark* b) {
   b->Unit(benchmark::kMicrosecond)->ArgNames({"leaf", "active"});
   for (int leaf : {32, 64, 128, 256, 512, 1024}) b->Args({leaf, 1024});

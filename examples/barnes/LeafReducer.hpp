@@ -20,9 +20,11 @@ class LeafReducer {
  public:
   // The backend must be initialized first: SYCL binds shared memory to the
   // context that redwood::Init() creates.
-  LeafReducer(const Point4F* leaf_table, const int leaf_max_size,
-              const int num_threads, const int batch_size)
+  LeafReducer(const Point4F* leaf_table, const int* leaf_sizes,
+              const int leaf_max_size, const int num_threads,
+              const int batch_size)
       : leaf_table_(leaf_table),
+        leaf_sizes_(leaf_sizes),
         leaf_max_size_(leaf_max_size),
         batch_size_(batch_size),
         threads_(num_threads) {
@@ -81,8 +83,8 @@ class LeafReducer {
     if (full.size > 0) {
       std::fill_n(full.result.begin(), full.size, 0.0f);
       redwood::BarnesKernel(tid, thread.cur, leaf_table_, leaf_max_size_,
-                            full.query.data(), full.leaf.data(), full.size,
-                            full.result.data(), Functor{});
+                            leaf_sizes_, full.query.data(), full.leaf.data(),
+                            full.size, full.result.data(), Functor{});
     }
 
     thread.cur = (thread.cur + 1) % kNumStreams;
@@ -97,6 +99,7 @@ class LeafReducer {
   }
 
   const Point4F* leaf_table_;
+  const int* leaf_sizes_;
   const int leaf_max_size_;
   const int batch_size_;
   std::vector<Thread> threads_;

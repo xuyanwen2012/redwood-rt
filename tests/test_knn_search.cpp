@@ -52,13 +52,15 @@ void Check(const Config& c) {
   const kdt::KdTree tree(points, c.leaf_size);
   redwood::UsmVector<Point4F> leaf_table(tree.LeafTableSize());
   tree.LoadLeafTable(leaf_table.data());
+  redwood::UsmVector<int> leaf_sizes(tree.GetStats().num_leaf_nodes);
+  tree.LoadLeafSizes(leaf_sizes.data());
 
   ExpectClose(
       TraverseCpu<K, Functor>(tree, leaf_table.data(), queries, c.num_threads),
       expected);
 
-  LeafReducer<K, Functor> reducer(leaf_table.data(), c.leaf_size, c.num_threads,
-                                  c.batch_size);
+  LeafReducer<K, Functor> reducer(leaf_table.data(), leaf_sizes.data(),
+                                  c.leaf_size, c.num_threads, c.batch_size);
   ExpectClose(TraverseBatched(tree, reducer, queries, c.num_threads), expected);
 }
 

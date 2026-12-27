@@ -27,13 +27,21 @@ Point4F RandPoint(std::mt19937& rng) {
 }
 
 template <class F>
-void CheckKnnKernel(int num_active, int max_leaf, int num_leaves, F functor) {
+void CheckKnnKernel(int num_active, int max_leaf, int num_leaves, F functor,
+                    bool partly_filled = false) {
   redwood::Init(1);
   std::mt19937 rng(13);
 
   const std::size_t lnt_n = std::size_t(num_leaves) * max_leaf;
   auto* lnt = redwood::UsmMalloc<Point4F>(lnt_n);
   for (std::size_t i = 0; i < lnt_n; ++i) lnt[i] = RandPoint(rng);
+
+  redwood::UsmVector<int> sizes(num_leaves, max_leaf);
+  if (partly_filled) {
+    // Points past the end of a leaf would win if a kernel read them.
+    std::uniform_int_distribution<int> size(0, max_leaf);
+    for (auto& n : sizes) n = size(rng);
+  }
 
   auto* q = redwood::UsmMalloc<Point4F>(num_active);
   auto* nidx = redwood::UsmMalloc<int>(num_active);
@@ -46,20 +54,21 @@ void CheckKnnKernel(int num_active, int max_leaf, int num_leaves, F functor) {
       out[i * kK + t] = std::numeric_limits<float>::max();
   }
 
-  redwood::KnnKernel<Point4F, kK>(0, 0, lnt, max_leaf, q, nidx, num_active, out,
-                                  functor);
+  redwood::KnnKernel<Point4F, kK>(0, 0, lnt, max_leaf, sizes.data(), q, nidx,
+                                  num_active, out, functor);
   redwood::DeviceSynchronize();
 
   for (int i = 0; i < num_active; ++i) {
     const int leaf = nidx[i];
-    std::vector<float> all(max_leaf);
-    for (int j = 0; j < max_leaf; ++j)
+    const int size = sizes[leaf];
+    std::vector<float> all(size);
+    for (int j = 0; j < size; ++j)
       all[j] = functor(lnt[leaf * max_leaf + j], q[i]);
     std::sort(all.begin(), all.end());
     for (int t = 0; t < kK; ++t) {
       // If the leaf has fewer than K points, the remaining slots stay +inf.
       const float expected =
-          t < max_leaf ? all[t] : std::numeric_limits<float>::max();
+          t < size ? all[t] : std::numeric_limits<float>::max();
       EXPECT_FLOAT_EQ(out[i * kK + t], expected)
           << "slot " << i << " rank " << t;
     }
@@ -111,6 +120,9 @@ TEST(KnnKernelTest, NoActiveSlots) {
 TEST(KnnKernelTest, LeafSmallerThanK) {
   // max_leaf (16) < K (32): only 16 real neighbors; the rest must stay +inf.
   CheckKnnKernel(256, 16, 16, dist::Euclidean{});
+}
+TEST(KnnKernelTest, IgnoresTheRestOfAPartlyFilledLeaf) {
+  CheckKnnKernel(256, 100, 64, dist::Euclidean{}, /*partly_filled=*/true);
 }
 TEST(KnnKernelTest, NumActiveNotMultipleOfBlock) {
   CheckKnnKernel(1000, 64, 16, dist::Euclidean{});

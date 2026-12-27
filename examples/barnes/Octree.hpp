@@ -101,6 +101,14 @@ class Octree {
     }
   }
 
+  // Fills an array with the number of bodies in each leaf's row.
+  void LoadLeafSizes(int* sizes) const {
+    for (const Node& node : nodes_) {
+      if (node.IsLeaf())
+        sizes[node.leaf_id] = static_cast<int>(node.bodies.size());
+    }
+  }
+
  private:
   static constexpr int kMaxDepth = 64;
 

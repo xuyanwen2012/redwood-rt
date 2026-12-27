@@ -53,10 +53,13 @@ Errors Measure(const float extent, const float theta, const int num_threads = 1,
   const oct::Octree tree(bodies, 32);
   redwood::UsmVector<Point4F> leaf_table(tree.LeafTableSize());
   tree.LoadLeafTable(leaf_table.data());
+  redwood::UsmVector<int> leaf_sizes(tree.GetStats().num_leaf_nodes);
+  tree.LoadLeafSizes(leaf_sizes.data());
 
   const auto cpu = TraverseCpu<Functor>(tree, leaf_table.data(), queries, theta,
                                         num_threads);
-  LeafReducer<Functor> reducer(leaf_table.data(), 32, num_threads, batch_size);
+  LeafReducer<Functor> reducer(leaf_table.data(), leaf_sizes.data(), 32,
+                               num_threads, batch_size);
   const auto batched =
       TraverseBatched(tree, reducer, queries, theta, num_threads);
   return {RelativeError(cpu, expected), RelativeError(batched, expected),

@@ -99,6 +99,13 @@ class KdTree {
     }
   }
 
+  // Fills an array with the number of points in each leaf's row.
+  void LoadLeafSizes(int* sizes) const {
+    for (const Node& node : nodes_) {
+      if (node.IsLeaf()) sizes[node.leaf_id] = node.end - node.begin;
+    }
+  }
+
  private:
   // Its square still fits in a float.
   static constexpr float kPadding = 1e18f;

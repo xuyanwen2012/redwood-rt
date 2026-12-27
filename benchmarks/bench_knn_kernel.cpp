@@ -7,7 +7,8 @@
 #include "Redwood/Kernel.hpp"
 #include "bench_common.hpp"
 
-static constexpr int kK = 32;  // must match the backends' KnnKernel instantiation
+static constexpr int kK =
+    32;  // must match the backends' KnnKernel instantiation
 
 static void BM_KnnKernel(benchmark::State& state) {
   const int leaf = static_cast<int>(state.range(0));
@@ -21,8 +22,8 @@ static void BM_KnnKernel(benchmark::State& state) {
 
   // Warm up.
   in.ResetOut(kInf);
-  redwood::KnnKernel<Point4F, kK>(0, 0, in.u_lnt, leaf, in.u_q, in.u_node_idx,
-                                  active, in.u_out, functor);
+  redwood::KnnKernel<Point4F, kK>(0, 0, in.u_lnt, leaf, in.u_leaf_size, in.u_q,
+                                  in.u_node_idx, active, in.u_out, functor);
   redwood::DeviceSynchronize();
 
   for (auto _ : state) {
@@ -32,8 +33,9 @@ static void BM_KnnKernel(benchmark::State& state) {
     in.ResetOut(kInf);
     state.ResumeTiming();
 
-    redwood::KnnKernel<Point4F, kK>(0, 0, in.u_lnt, leaf, in.u_q, in.u_node_idx,
-                                    active, in.u_out, functor);
+    redwood::KnnKernel<Point4F, kK>(0, 0, in.u_lnt, leaf, in.u_leaf_size,
+                                    in.u_q, in.u_node_idx, active, in.u_out,
+                                    functor);
     redwood::DeviceSynchronize();
     benchmark::DoNotOptimize(in.u_out[0]);
   }

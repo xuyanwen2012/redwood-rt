@@ -34,6 +34,8 @@ int Run(const std::vector<Point4F>& bodies, const std::vector<Point4F>& queries,
 
   redwood::UsmVector<Point4F> leaf_table(tree.LeafTableSize());
   tree.LoadLeafTable(leaf_table.data());
+  redwood::UsmVector<int> leaf_sizes(tree.GetStats().num_leaf_nodes);
+  tree.LoadLeafSizes(leaf_sizes.data());
 
   std::vector<double> results;
   if (params.cpu) {
@@ -42,8 +44,9 @@ int Run(const std::vector<Point4F>& bodies, const std::vector<Point4F>& queries,
                                      params.theta, params.num_threads);
     });
   } else {
-    LeafReducer<Functor> reducer(leaf_table.data(), params.leaf_size,
-                                 params.num_threads, params.batch_size);
+    LeafReducer<Functor> reducer(leaf_table.data(), leaf_sizes.data(),
+                                 params.leaf_size, params.num_threads,
+                                 params.batch_size);
     TimeTask("Heterogeneous traversal", [&] {
       results = TraverseBatched(tree, reducer, queries, params.theta,
                                 params.num_threads);
