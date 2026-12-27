@@ -59,10 +59,8 @@ class Executor {
         const float split = cur_->point.data[cur_->axis];
         const float coord = query_.data[cur_->axis];
         const auto near = coord < split ? kdt::Dir::kLeft : kdt::Dir::kRight;
-        Point4F far_offset = offset_;
-        far_offset.data[cur_->axis] = coord - split;
-        stack_.push_back({cur_->GetChild(kdt::FlipDir(near)), far_offset,
-                          functor(coord, split)});
+        stack_.push_back(
+            {cur_->GetChild(kdt::FlipDir(near)), coord - split, cur_->axis});
         cur_ = cur_->GetChild(near);
       }
 
@@ -74,21 +72,38 @@ class Executor {
 
       const Pending next = stack_.back();
       stack_.pop_back();
+      float& axis_offset = offset_.data[next.axis];
+      if (next.far_child == nullptr) {
+        axis_offset = next.offset;
+        continue;
+      }
+
       // The distance to the splitting plane is cheaper to check than the
       // distance to the far cell, and rules out most of them.
       const float worst = result_->WorstDist();
-      if (next.split_dist < worst && functor(next.offset, Point4F{}) < worst) {
+      if (!(functor(next.offset, 0.0f) < worst)) continue;
+      const float old_offset = axis_offset;
+      axis_offset = next.offset;
+      if (functor(offset_, Point4F{}) < worst) {
+        // Everything pushed from here on is popped before this entry, which
+        // then puts the offset back for the rest of the stack.
+        stack_.push_back({nullptr, old_offset, next.axis});
         cur_ = next.far_child;
-        offset_ = next.offset;
+      } else {
+        axis_offset = old_offset;
       }
     }
   }
 
  private:
+  // A far child that may still have to be visited, with the query's offset from
+  // it on the axis of the split. Without a child, the entry only restores an
+  // offset. Thousands of these stacks are live at once, so entries stay small
+  // instead of each holding all four offsets.
   struct Pending {
     const kdt::Node* far_child;
-    Point4F offset;
-    float split_dist;
+    float offset;
+    int axis;
   };
 
   const kdt::KdTree* tree_;
