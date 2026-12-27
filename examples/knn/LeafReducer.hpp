@@ -29,9 +29,11 @@ class LeafReducer {
 
   // The backend must be initialized first: SYCL binds shared memory to the
   // context that redwood::Init() creates.
-  LeafReducer(const Point4F* leaf_table, const int leaf_max_size,
-              const int num_threads, const int batch_size)
+  LeafReducer(const Point4F* leaf_table, const int* leaf_sizes,
+              const int leaf_max_size, const int num_threads,
+              const int batch_size)
       : leaf_table_(leaf_table),
+        leaf_sizes_(leaf_sizes),
         leaf_max_size_(leaf_max_size),
         batch_size_(batch_size),
         batches_(num_threads) {
@@ -69,12 +71,12 @@ class LeafReducer {
     float* out = batch.result.data()->rank;
     if constexpr (K == 1) {
       redwood::NearestNeighborKernel(
-          tid, stream_id, leaf_table_, leaf_max_size_, batch.query.data(),
-          batch.leaf.data(), batch_size_, out, Functor{});
+          tid, stream_id, leaf_table_, leaf_max_size_, leaf_sizes_,
+          batch.query.data(), batch.leaf.data(), batch_size_, out, Functor{});
     } else {
       redwood::KnnKernel<Point4F, K>(
-          tid, stream_id, leaf_table_, leaf_max_size_, batch.query.data(),
-          batch.leaf.data(), batch_size_, out, Functor{});
+          tid, stream_id, leaf_table_, leaf_max_size_, leaf_sizes_,
+          batch.query.data(), batch.leaf.data(), batch_size_, out, Functor{});
     }
   }
 
@@ -93,6 +95,7 @@ class LeafReducer {
   };
 
   const Point4F* leaf_table_;
+  const int* leaf_sizes_;
   const int leaf_max_size_;
   const int batch_size_;
   std::vector<std::array<Batch, kNumStreams>> batches_;

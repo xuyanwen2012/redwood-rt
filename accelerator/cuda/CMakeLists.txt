@@ -1,5 +1,5 @@
 # CUDA backend: implements the redwood:: API with CUDA managed memory (USM),
-# streams (the async work queue), and a warp-reduction NN kernel.
+# streams (the async work queue), and leaf kernels that give each slot a warp.
 #
 # Note: this uses the CUB shipped with the CUDA Toolkit, not the vendored
 # extern/cub-1.17.2 tree (which predates modern CUDA and no longer compiles).

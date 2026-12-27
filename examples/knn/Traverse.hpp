@@ -30,10 +30,11 @@ std::vector<float> BruteForce(const std::vector<Point4F>& points,
   return results;
 }
 
+// `offset` is how far the query lies outside the node's cell on each axis.
 template <int K, typename Functor>
 void TraverseRecursive(const kdt::Node* cur, const Point4F& query,
-                       const Point4F* leaf_table, const int leaf_max_size,
-                       KnnSet<float, K>& set) {
+                       Point4F& offset, const Point4F* leaf_table,
+                       const int leaf_max_size, KnnSet<float, K>& set) {
   constexpr Functor functor;
 
   if (cur->IsLeaf()) {
@@ -49,12 +50,20 @@ void TraverseRecursive(const kdt::Node* cur, const Point4F& query,
   const float split = cur->point.data[cur->axis];
   const float coord = query.data[cur->axis];
   const auto near = coord < split ? kdt::Dir::kLeft : kdt::Dir::kRight;
-  TraverseRecursive<K, Functor>(cur->GetChild(near), query, leaf_table,
+  TraverseRecursive<K, Functor>(cur->GetChild(near), query, offset, leaf_table,
                                 leaf_max_size, set);
-  if (functor(coord, split) < set.WorstDist()) {
+
+  // The distance to the splitting plane is cheaper to check than the distance
+  // to the far cell, and rules out most of them.
+  if (!(functor(coord, split) < set.WorstDist())) return;
+  float& axis_offset = offset.data[cur->axis];
+  const float old_offset = axis_offset;
+  axis_offset = coord - split;
+  if (functor(offset, Point4F{}) < set.WorstDist()) {
     TraverseRecursive<K, Functor>(cur->GetChild(kdt::FlipDir(near)), query,
-                                  leaf_table, leaf_max_size, set);
+                                  offset, leaf_table, leaf_max_size, set);
   }
+  axis_offset = old_offset;
 }
 
 // The homogeneous baseline: plain recursion, no batching, no backend kernels.
@@ -69,7 +78,8 @@ std::vector<float> TraverseCpu(const kdt::KdTree& tree,
     for (int q = begin; q < end; ++q) {
       KnnSet<float, K> set;
       set.Reset();
-      TraverseRecursive<K, Functor>(tree.Root(), queries[q], leaf_table,
+      Point4F offset{};
+      TraverseRecursive<K, Functor>(tree.Root(), queries[q], offset, leaf_table,
                                     tree.LeafMaxSize(), set);
       std::copy_n(set.rank, K, &results[static_cast<std::size_t>(q) * K]);
     }

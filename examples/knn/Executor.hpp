@@ -38,6 +38,7 @@ class Executor {
     stack_.clear();
     result_->Reset();
     cur_ = tree_->Root();
+    offset_ = {};
     Resume();
   }
 
@@ -59,7 +60,7 @@ class Executor {
         const float coord = query_.data[cur_->axis];
         const auto near = coord < split ? kdt::Dir::kLeft : kdt::Dir::kRight;
         stack_.push_back(
-            {cur_->GetChild(kdt::FlipDir(near)), functor(coord, split)});
+            {cur_->GetChild(kdt::FlipDir(near)), coord - split, cur_->axis});
         cur_ = cur_->GetChild(near);
       }
 
@@ -69,16 +70,40 @@ class Executor {
         return;
       }
 
-      const auto [far_child, split_dist] = stack_.back();
+      const Pending next = stack_.back();
       stack_.pop_back();
-      if (split_dist < result_->WorstDist()) cur_ = far_child;
+      float& axis_offset = offset_.data[next.axis];
+      if (next.far_child == nullptr) {
+        axis_offset = next.offset;
+        continue;
+      }
+
+      // The distance to the splitting plane is cheaper to check than the
+      // distance to the far cell, and rules out most of them.
+      const float worst = result_->WorstDist();
+      if (!(functor(next.offset, 0.0f) < worst)) continue;
+      const float old_offset = axis_offset;
+      axis_offset = next.offset;
+      if (functor(offset_, Point4F{}) < worst) {
+        // Everything pushed from here on is popped before this entry, which
+        // then puts the offset back for the rest of the stack.
+        stack_.push_back({nullptr, old_offset, next.axis});
+        cur_ = next.far_child;
+      } else {
+        axis_offset = old_offset;
+      }
     }
   }
 
  private:
+  // A far child that may still have to be visited, with the query's offset from
+  // it on the axis of the split. Without a child, the entry only restores an
+  // offset. Thousands of these stacks are live at once, so entries stay small
+  // instead of each holding all four offsets.
   struct Pending {
     const kdt::Node* far_child;
-    float split_dist;
+    float offset;
+    int axis;
   };
 
   const kdt::KdTree* tree_;
@@ -91,6 +116,7 @@ class Executor {
   Point4F query_{};
   float* out_ = nullptr;
   const kdt::Node* cur_ = nullptr;
+  Point4F offset_{};  // how far the query lies outside the cell of cur_
   std::vector<Pending> stack_;
   bool finished_ = true;
 };

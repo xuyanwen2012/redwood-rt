@@ -61,6 +61,21 @@ TEST(KdTree, HoldsEveryPointOnce) {
   }
 }
 
+TEST(KdTree, LeafSizesCoverEveryPointOutsideTheBranches) {
+  const auto points = RandPoints(1000);
+  const kdt::KdTree tree(points, 32);
+  std::vector<int> sizes(tree.GetStats().num_leaf_nodes, -1);
+  tree.LoadLeafSizes(sizes.data());
+
+  int total = tree.GetStats().num_branch_nodes;
+  for (const int size : sizes) {
+    EXPECT_GE(size, 0);
+    EXPECT_LE(size, 32);
+    total += size;
+  }
+  EXPECT_EQ(total, 1000);
+}
+
 TEST(KdTree, NumbersLeavesFromZeroInEveryTree) {
   const auto points = RandPoints(100);
   for (int i = 0; i < 2; ++i) {

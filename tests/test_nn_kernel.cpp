@@ -29,21 +29,29 @@ Point4F RandPoint(std::mt19937& rng) {
 // backend equivalence is the real check).
 template <class F>
 float BruteForceMin(const Point4F* lnt, int leaf_id, int max_leaf_size,
-                    Point4F q, F functor) {
+                    int size, Point4F q, F functor) {
   auto best = std::numeric_limits<float>::max();
-  for (int j = 0; j < max_leaf_size; ++j)
+  for (int j = 0; j < size; ++j)
     best = std::min(best, functor(lnt[leaf_id * max_leaf_size + j], q));
   return best;
 }
 
 template <class F>
-void CheckNnKernel(int num_active, int max_leaf, int num_leaves, F functor) {
+void CheckNnKernel(int num_active, int max_leaf, int num_leaves, F functor,
+                   bool partly_filled = false) {
   redwood::Init(1);
   std::mt19937 rng(114514);
 
   const std::size_t lnt_n = std::size_t(num_leaves) * max_leaf;
   auto* lnt = redwood::UsmMalloc<Point4F>(lnt_n);
   for (std::size_t i = 0; i < lnt_n; ++i) lnt[i] = RandPoint(rng);
+
+  redwood::UsmVector<int> sizes(num_leaves, max_leaf);
+  if (partly_filled) {
+    // Points past the end of a leaf would win if a kernel read them.
+    std::uniform_int_distribution<int> size(0, max_leaf);
+    for (auto& n : sizes) n = size(rng);
+  }
 
   auto* q = redwood::UsmMalloc<Point4F>(num_active);
   auto* nidx = redwood::UsmMalloc<int>(num_active);
@@ -55,13 +63,13 @@ void CheckNnKernel(int num_active, int max_leaf, int num_leaves, F functor) {
     out[i] = std::numeric_limits<float>::max();
   }
 
-  redwood::NearestNeighborKernel(0, 0, lnt, max_leaf, q, nidx, num_active, out,
-                                 functor);
+  redwood::NearestNeighborKernel(0, 0, lnt, max_leaf, sizes.data(), q, nidx,
+                                 num_active, out, functor);
   redwood::DeviceSynchronize();
 
   for (int i = 0; i < num_active; ++i)
-    EXPECT_FLOAT_EQ(out[i],
-                    BruteForceMin(lnt, nidx[i], max_leaf, q[i], functor))
+    EXPECT_FLOAT_EQ(out[i], BruteForceMin(lnt, nidx[i], max_leaf,
+                                          sizes[nidx[i]], q[i], functor))
         << "slot " << i;
 
   redwood::UsmFree(lnt);
@@ -84,6 +92,9 @@ TEST(NnKernel, NumActiveNotMultipleOfBlock) {
 TEST(NnKernel, SinglePointSingleLeaf) {
   CheckNnKernel(1, 1, 1, dist::Euclidean{});
 }
+TEST(NnKernel, IgnoresTheRestOfAPartlyFilledLeaf) {
+  CheckNnKernel(1024, 100, 64, dist::Euclidean{}, /*partly_filled=*/true);
+}
 TEST(NnKernel, LargeLeaf) { CheckNnKernel(512, 256, 8, dist::Euclidean{}); }
 
 TEST(NnKernel, FoldsIntoExistingResult) {
@@ -93,6 +104,7 @@ TEST(NnKernel, FoldsIntoExistingResult) {
   std::mt19937 rng(7);
   auto* lnt = redwood::UsmMalloc<Point4F>(kLeaves * kLeaf);
   for (int i = 0; i < kLeaves * kLeaf; ++i) lnt[i] = RandPoint(rng);
+  redwood::UsmVector<int> sizes(kLeaves, kLeaf);
   auto* q = redwood::UsmMalloc<Point4F>(kN);
   auto* nidx = redwood::UsmMalloc<int>(kN);
   auto* out = redwood::UsmMalloc<float>(kN);
@@ -102,8 +114,8 @@ TEST(NnKernel, FoldsIntoExistingResult) {
     nidx[i] = pick(rng);
     out[i] = 0.f;
   }
-  redwood::NearestNeighborKernel(0, 0, lnt, kLeaf, q, nidx, kN, out,
-                                 dist::Euclidean{});
+  redwood::NearestNeighborKernel(0, 0, lnt, kLeaf, sizes.data(), q, nidx, kN,
+                                 out, dist::Euclidean{});
   redwood::DeviceSynchronize();
   for (int i = 0; i < kN; ++i) EXPECT_FLOAT_EQ(out[i], 0.f);
   redwood::UsmFree(lnt);

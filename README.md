@@ -33,7 +33,7 @@ Pick one with `-DREDWOOD_BACKEND`. The same programs and tests run on all of the
 | `cuda` | `cmake -B build-cuda -DREDWOOD_BACKEND=cuda` | CUDA Toolkit and CMake 3.24, or an explicit `-DCMAKE_CUDA_ARCHITECTURES=89` |
 | `sycl` | `cmake -B build-sycl -DREDWOOD_BACKEND=sycl -DCMAKE_CXX_COMPILER=icpx` | Intel oneAPI, or Docker with `tools/sycl-docker.sh` |
 
-Tested in December 2026 with GCC 13 and Clang 18 (CPU), CUDA 13.5 on an RTX 4070 Ti SUPER (CUDA), and oneAPI 2026.2 on an x86 CPU device (SYCL). The current code has not been run on the paper's Jetson boards or on an Intel GPU.
+Tested in December 2026 with GCC 13 and Clang 18 (CPU), CUDA 13.5 on an RTX 4070 Ti SUPER and CUDA 13.2 on a Jetson Orin Nano (CUDA), and oneAPI 2026.2 on an x86 CPU device (SYCL). The current code has not been run on the paper's Jetson boards or on an Intel GPU.
 
 The paper also evaluates Duet, a CPU-FPGA system. That backend ran in a simulator, [gem5-duet](https://github.com/angl-dev/gem5-duet/tree/Yanwen), and is not part of the current code. What this repository had of it is under the [`archive/master`](https://github.com/xuyanwen2012/redwood-rt/tree/archive/master/accelerator/duet) tag.
 

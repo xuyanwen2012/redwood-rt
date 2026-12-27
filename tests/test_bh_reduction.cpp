@@ -40,13 +40,20 @@ double GravityRef(const Point4F& a, const Point4F& b) {
 // indexing/accumulation and that the interaction compiles in device code).
 template <class F>
 void CheckBarnesKernel(int num_active, int max_leaf, int num_leaves, F functor,
-                       float extent = 1024.f) {
+                       float extent = 1024.f, bool partly_filled = false) {
   redwood::Init(1);
   std::mt19937 rng(2718);
 
   const std::size_t lnt_n = std::size_t(num_leaves) * max_leaf;
   auto* lnt = redwood::UsmMalloc<Point4F>(lnt_n);
   for (std::size_t i = 0; i < lnt_n; ++i) lnt[i] = RandBody(rng, extent);
+
+  redwood::UsmVector<int> sizes(num_leaves, max_leaf);
+  if (partly_filled) {
+    // Points past the end of a leaf would win if a kernel read them.
+    std::uniform_int_distribution<int> size(0, max_leaf);
+    for (auto& n : sizes) n = size(rng);
+  }
 
   auto* q = redwood::UsmMalloc<Point4F>(num_active);
   auto* nidx = redwood::UsmMalloc<int>(num_active);
@@ -58,14 +65,15 @@ void CheckBarnesKernel(int num_active, int max_leaf, int num_leaves, F functor,
     out[i] = 0.f;
   }
 
-  redwood::BarnesKernel(0, 0, lnt, max_leaf, q, nidx, num_active, out, functor);
+  redwood::BarnesKernel(0, 0, lnt, max_leaf, sizes.data(), q, nidx, num_active,
+                        out, functor);
   redwood::DeviceSynchronize();
 
   double total = 0.0;
   for (int i = 0; i < num_active; ++i) {
     const int leaf = nidx[i];
     double ref = 0.0;
-    for (int j = 0; j < max_leaf; ++j)
+    for (int j = 0; j < sizes[leaf]; ++j)
       ref += double(functor(lnt[leaf * max_leaf + j], q[i]));
     EXPECT_NEAR(out[i], ref, 1e-3 * (std::fabs(ref) + 1.0)) << "slot " << i;
     total += std::fabs(ref);
@@ -99,11 +107,13 @@ TEST(BhKernel, UsesTheMassOfTheBodyAndNotOfTheQuery) {
   auto* query = redwood::UsmMalloc<Point4F>(1);
   auto* leaf = redwood::UsmMalloc<int>(1);
   auto* out = redwood::UsmMalloc<float>(1);
+  redwood::UsmVector<int> size(1, 1);
   body[0] = {{2, 0, 0, 12}};
   query[0] = {{0, 0, 0, 5}};
   leaf[0] = 0;
   out[0] = 0;
-  redwood::BarnesKernel(0, 0, body, 1, query, leaf, 1, out, dist::Gravity{});
+  redwood::BarnesKernel(0, 0, body, 1, size.data(), query, leaf, 1, out,
+                        dist::Gravity{});
   redwood::DeviceSynchronize();
   EXPECT_NEAR(out[0], 3.f, 1e-5f);  // 12 / 2^2, towards the body
   redwood::UsmFree(body);
@@ -118,13 +128,16 @@ TEST(BhKernel, SkipsNegativeLeavesAndEmptyBatches) {
   auto* query = redwood::UsmMalloc<Point4F>(2);
   auto* leaf = redwood::UsmMalloc<int>(2);
   auto* out = redwood::UsmMalloc<float>(2);
+  redwood::UsmVector<int> size(1, 1);
   body[0] = {{2, 0, 0, 12}};
   query[0] = query[1] = {{0, 0, 0, 1}};
   leaf[0] = -1;
   leaf[1] = 0;
   out[0] = out[1] = 7;
-  redwood::BarnesKernel(0, 0, body, 1, query, leaf, 0, out, dist::Gravity{});
-  redwood::BarnesKernel(0, 0, body, 1, query, leaf, 2, out, dist::Gravity{});
+  redwood::BarnesKernel(0, 0, body, 1, size.data(), query, leaf, 0, out,
+                        dist::Gravity{});
+  redwood::BarnesKernel(0, 0, body, 1, size.data(), query, leaf, 2, out,
+                        dist::Gravity{});
   redwood::DeviceSynchronize();
   EXPECT_FLOAT_EQ(out[0], 7);
   EXPECT_NEAR(out[1], 10, 1e-5f);
@@ -142,10 +155,12 @@ TEST(BhKernel, KeepsTheOrderWithinAStream) {
   redwood::UsmVector<Point4F> queries(kN);
   redwood::UsmVector<int> leaf(kN);
   redwood::UsmVector<float> out(kN);
+  redwood::UsmVector<int> size(1, kLeaf);
   constexpr int kLaunches = 8;
   for (int i = 0; i < kLaunches; ++i) {
-    redwood::BarnesKernel(0, 0, bodies.data(), kLeaf, queries.data(),
-                          leaf.data(), kN, out.data(), dist::Gravity{});
+    redwood::BarnesKernel(0, 0, bodies.data(), kLeaf, size.data(),
+                          queries.data(), leaf.data(), kN, out.data(),
+                          dist::Gravity{});
   }
   redwood::DeviceStreamSynchronize(0, 0);
   int wrong = 0;
@@ -159,9 +174,10 @@ TEST(BhKernel, MemorySurvivesAnotherInit) {
   redwood::UsmVector<Point4F> query(1);
   redwood::UsmVector<int> leaf(1);
   redwood::UsmVector<float> out(1);
+  redwood::UsmVector<int> size(1, 1);
   redwood::Init(2);
-  redwood::BarnesKernel(1, 1, bodies.data(), 1, query.data(), leaf.data(), 1,
-                        out.data(), dist::Gravity{});
+  redwood::BarnesKernel(1, 1, bodies.data(), 1, size.data(), query.data(),
+                        leaf.data(), 1, out.data(), dist::Gravity{});
   redwood::DeviceStreamSynchronize(1, 1);
   EXPECT_NEAR(out[0], 1.f, 1e-5f);
 }
@@ -173,6 +189,9 @@ TEST(BhKernel, Gaussian) {
 TEST(BhKernel, TopHat) { CheckBarnesKernel(256, 64, 16, dist::TopHat{}, 1); }
 
 // Edge cases.
+TEST(BhKernel, IgnoresTheRestOfAPartlyFilledLeaf) {
+  CheckBarnesKernel(256, 100, 64, dist::Gravity{}, 1, /*partly_filled=*/true);
+}
 TEST(BhKernel, NumActiveNotMultipleOfBlock) {
   CheckBarnesKernel(1000, 64, 16, dist::Gravity{}, 1);
 }
@@ -184,6 +203,7 @@ TEST(BhKernel, FoldsIntoExistingResult) {
   std::mt19937 rng(99);
   auto* lnt = redwood::UsmMalloc<Point4F>(kLeaves * kLeaf);
   for (int i = 0; i < kLeaves * kLeaf; ++i) lnt[i] = RandBody(rng);
+  redwood::UsmVector<int> sizes(kLeaves, kLeaf);
   auto* q = redwood::UsmMalloc<Point4F>(kN);
   auto* nidx = redwood::UsmMalloc<int>(kN);
   auto* out = redwood::UsmMalloc<float>(kN);
@@ -193,7 +213,8 @@ TEST(BhKernel, FoldsIntoExistingResult) {
     nidx[i] = pick(rng);
     out[i] = 100.f;
   }
-  redwood::BarnesKernel(0, 0, lnt, kLeaf, q, nidx, kN, out, functor);
+  redwood::BarnesKernel(0, 0, lnt, kLeaf, sizes.data(), q, nidx, kN, out,
+                        functor);
   redwood::DeviceSynchronize();
   for (int i = 0; i < kN; ++i) {
     double ref = 100.0;

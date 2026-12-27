@@ -7,8 +7,10 @@
 // client and backend code. In CUDA, there is a almost equivalent class called
 // 'vector_types.h'. But if the client uses something different, then they have
 // to convert that type to a backend type.
+//
+// Four floats are aligned to 16 bytes, so that a GPU can load them at once.
 template <int Dim, typename T>
-struct Point {
+struct alignas(Dim == 4 && sizeof(T) == 4 ? 16 : alignof(T)) Point {
   static_assert(std::is_arithmetic<T>::value, "T must be numeric");
   static_assert(Dim > 0, "Dim must be greater than 0");
 
